@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #ifndef DEARSQL_MOBILE
-#include <nfd.h>
+#include "imshell/file_dialog.hpp"
 #include "utils/xlsx.hpp"
 #endif
 #include <nlohmann/json.hpp>
@@ -109,26 +109,16 @@ namespace {
     }
 
 #ifndef DEARSQL_MOBILE
-    constexpr std::string_view PORTAL_CANCEL_MSG = "response code 2";
-
-    bool isPortalCancel() {
-        const char* err = NFD_GetError();
-        return err && std::string_view(err).find(PORTAL_CANCEL_MSG) != std::string_view::npos;
+    // through imshell, which sets nfd up around each dialog: nfd's linux portal crashed when a
+    // dialog ran before any NFD_Init. desktop dialogs are modal, so done runs before this returns
+    std::string saveDialog(const std::string& name, const std::vector<imshell::FileFilter>& filters) {
+        std::string path;
+        imshell::SaveFileDialog(name, filters, [&](const std::string& p) { path = p; });
+        return path;
     }
 
     std::string showFolderDialog() {
-        nfdchar_t* outPath = nullptr;
-        // use save dialog so the user can type a folder name
-        const nfdresult_t result = NFD_SaveDialog(&outPath, nullptr, 0, nullptr, "data");
-        if (result == NFD_OKAY) {
-            std::string path(outPath);
-            NFD_FreePath(outPath);
-            return path;
-        }
-        if (result == NFD_ERROR && !isPortalCancel()) {
-            spdlog::error("Folder dialog error: {}", NFD_GetError());
-        }
-        return "";
+        return saveDialog("data", {}); // a save dialog, so the user can type a folder name
     }
 
     std::string showSaveDialog(ExportFormat format, const std::string& tableName) {
@@ -161,21 +151,7 @@ namespace {
             desc = "Excel Workbooks";
             break;
         }
-        nfdfilteritem_t filter = {desc, ext};
-
-        std::string defaultName = tableName + "." + ext;
-
-        nfdchar_t* outPath = nullptr;
-        nfdresult_t result = NFD_SaveDialog(&outPath, &filter, 1, nullptr, defaultName.c_str());
-        if (result == NFD_OKAY) {
-            std::string path(outPath);
-            NFD_FreePath(outPath);
-            return path;
-        }
-        if (result == NFD_ERROR && !isPortalCancel()) {
-            spdlog::error("File dialog error: {}", NFD_GetError());
-        }
-        return "";
+        return saveDialog(tableName + "." + ext, {{desc, ext}});
     }
 #else
     // ipad: no save dialog until the document picker is wired up

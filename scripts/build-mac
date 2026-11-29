@@ -99,10 +99,10 @@ rm -f "$ZIP_PATH"
 echo ""
 echo "==> Creating DMG with Applications shortcut..."
 rm -f "$DMG_PATH"
-# finder can't be scripted over ssh; skip window styling there
-DMG_EXTRA=()
-[ -n "${SSH_CONNECTION:-}" ] && DMG_EXTRA+=(--skip-jenkins)
-create-dmg "${DMG_EXTRA[@]}" \
+# the window layout (icon size, app and applications positions) is a saved .DS_Store, so
+# finder never opens the dmg to arrange it. to change the layout: drop --skip-jenkins and
+# the .DS_Store line once, then copy the new dmg's .DS_Store to assets/dmg/DS_Store
+create-dmg --skip-jenkins \
   --volname "$APP_NAME" \
   --volicon "${PROJECT_DIR}/assets/AppIcon.icns" \
   --window-pos 200 120 \
@@ -111,6 +111,7 @@ create-dmg "${DMG_EXTRA[@]}" \
   --icon "$APP_NAME.app" 150 190 \
   --hide-extension "$APP_NAME.app" \
   --app-drop-link 450 190 \
+  --add-file .DS_Store "${PROJECT_DIR}/assets/dmg/DS_Store" 0 0 \
   "$DMG_PATH" \
   "$APP_PATH"
 

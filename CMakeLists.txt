@@ -488,21 +488,26 @@ if(APPLE)
     target_sources(${PROJECT_NAME} PRIVATE assets/AppIcon.icns)
 
     # macos 26+ icon (CFBundleIconName): light and dark backgrounds follow the system.
-    # only Assets.car is kept; AppIcon.icns above stays for older systems
+    # only Assets.car is kept; AppIcon.icns above stays for older systems. compiled at
+    # configure: actool leaves an ibtoold daemon holding make's jobserver, so make never exits
+    set(_ICON_SRC "${CMAKE_SOURCE_DIR}/assets/AppIcon.icon")
     set(_ICON_OUT "${CMAKE_BINARY_DIR}/appicon")
-    add_custom_command(
-        TARGET ${PROJECT_NAME}
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${_ICON_OUT}"
+    file(MAKE_DIRECTORY "${_ICON_OUT}")
+    execute_process(
         COMMAND
-            xcrun actool "${CMAKE_SOURCE_DIR}/assets/AppIcon.icon" --compile "${_ICON_OUT}"
-            --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon
+            xcrun actool "${_ICON_SRC}" --compile "${_ICON_OUT}" --platform macosx
+            --minimum-deployment-target 14.0 --app-icon AppIcon
             --output-partial-info-plist "${_ICON_OUT}/partial.plist"
-        COMMAND
-            ${CMAKE_COMMAND} -E copy "${_ICON_OUT}/Assets.car"
-            "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>/Contents/Resources/Assets.car"
-        VERBATIM
-    )
+        RESULT_VARIABLE _ICON_RC
+        OUTPUT_QUIET)
+    if(NOT _ICON_RC EQUAL 0)
+        message(FATAL_ERROR "actool could not compile ${_ICON_SRC}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_ICON_SRC}/icon.json" "${_ICON_SRC}/Assets/coin.png")
+    set_source_files_properties("${_ICON_OUT}/Assets.car"
+        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+    target_sources(${PROJECT_NAME} PRIVATE "${_ICON_OUT}/Assets.car")
 
     set(_SPARKLE_DEST
         "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>/Contents/Frameworks/Sparkle.framework"

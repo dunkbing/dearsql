@@ -1,0 +1,16 @@
+{
+  "fill-specializations" : [
+    { "value" : { "linear-gradient" : [ "srgb:1.00000,1.00000,1.00000,1.00000", "srgb:0.92157,0.92157,0.93333,1.00000" ] } },
+    { "appearance" : "dark", "value" : { "linear-gradient" : [ "srgb:0.20000,0.20392,0.22353,1.00000", "srgb:0.11765,0.12157,0.13333,1.00000" ] } }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        { "glass" : false, "image-name" : "coin.png", "name" : "coin", "position" : { "scale" : 0.8, "translation-in-points" : [ 0, 0 ] } }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

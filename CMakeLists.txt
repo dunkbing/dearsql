@@ -487,6 +487,23 @@ if(APPLE)
     )
     target_sources(${PROJECT_NAME} PRIVATE assets/AppIcon.icns)
 
+    # macos 26+ icon (CFBundleIconName): light and dark backgrounds follow the system.
+    # only Assets.car is kept; AppIcon.icns above stays for older systems
+    set(_ICON_OUT "${CMAKE_BINARY_DIR}/appicon")
+    add_custom_command(
+        TARGET ${PROJECT_NAME}
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_ICON_OUT}"
+        COMMAND
+            xcrun actool "${CMAKE_SOURCE_DIR}/assets/AppIcon.icon" --compile "${_ICON_OUT}"
+            --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon
+            --output-partial-info-plist "${_ICON_OUT}/partial.plist"
+        COMMAND
+            ${CMAKE_COMMAND} -E copy "${_ICON_OUT}/Assets.car"
+            "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>/Contents/Resources/Assets.car"
+        VERBATIM
+    )
+
     set(_SPARKLE_DEST
         "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>/Contents/Frameworks/Sparkle.framework"
     )

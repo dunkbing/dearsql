@@ -1,4 +1,6 @@
 #include "ui/tab/table_viewer_tab.hpp"
+#include "ui/tab/session_node.hpp"
+#include <nlohmann/json.hpp>
 #include "IconsFontAwesome6.h"
 #include "application.hpp"
 #include "database/connection_pool.hpp"
@@ -660,6 +662,7 @@ void TableViewerTab::selectCell(const int row, const int col) {
 }
 
 void TableViewerTab::loadDataAsync() {
+    touchSession(); // filter, sort or page: what a restore shows
     // a sort or page-size change while a page loads: run once more after it with
     // the latest state, instead of start() silently refusing it
     if (dataLoadOp.isRunning()) {
@@ -1966,4 +1969,47 @@ void TableViewerTab::renderDeleteImpact() {
         ImGui::PopStyleColor();
     }
     ImGui::Dummy(ImVec2(0, Theme::Spacing::S));
+}
+
+std::optional<SavedTab> TableViewerTab::sessionState() const {
+    SavedTab t;
+    describeSessionNode(node_, t);
+    t.kind = static_cast<int>(TabType::TABLE_VIEWER);
+    t.name = getName();
+    nlohmann::json state = {{"table", table_.name}, {"page", currentPage}};
+    if (!currentFilter.empty())
+        state["filter"] = currentFilter;
+    if (sortDirection != SortDirection::None && !sortColumnName.empty()) {
+        state["sort"] = sortColumnName;
+        state["desc"] = sortDirection == SortDirection::Descending;
+    }
+    t.state = state.dump();
+    return t;
+}
+
+void TableViewerTab::restoreView(const SavedTab& saved) {
+    const auto state = nlohmann::json::parse(saved.state, nullptr, false);
+    if (!state.is_object())
+        return;
+    const std::string filter = state.value("filter", "");
+    const std::string sort = state.value("sort", "");
+    const int page = std::max(0, state.value("page", 0));
+    if (filter.empty() && sort.empty() && page == 0)
+        return; // the constructor's load is the right one
+    if (dataLoadOp.isRunning())
+        dataLoadOp.cancel(); // that load, replaced by this one
+    std::strncpy(filterBuffer, filter.c_str(), sizeof(filterBuffer) - 1);
+    filterBuffer[sizeof(filterBuffer) - 1] = '\0';
+    currentFilter = filter;
+    filterChanged = true;
+    for (size_t i = 0; i < table_.columns.size(); ++i) {
+        if (table_.columns[i].name == sort) {
+            sortColumn = static_cast<int>(i);
+            sortColumnName = sort;
+            sortDirection =
+                state.value("desc", false) ? SortDirection::Descending : SortDirection::Ascending;
+        }
+    }
+    currentPage = page;
+    loadDataAsync();
 }

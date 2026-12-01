@@ -24,6 +24,9 @@ public:
     std::vector<IDatabaseNode*> loadedNodes() override {
         return {this};
     }
+    IDatabaseNode* nodeFor(const std::string&, const std::string&) override {
+        return isConnected() ? this : nullptr;
+    }
     ~FileDatabase() override {
         // join every worker while the members they touch still exist
         connectionOp.wait();

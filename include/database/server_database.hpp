@@ -257,6 +257,37 @@ public:
         return it->second.get();
     }
 
+    IDatabaseNode* nodeFor(const std::string& database, const std::string& schema) override {
+        if (!isConnected())
+            return nullptr;
+        if (!databasesLoaded) {
+            if (!isLoadingDatabases())
+                refreshDatabaseNames();
+            checkDatabasesStatusAsync();
+            if (!databasesLoaded)
+                return nullptr;
+        }
+        // lookup only: a database dropped since must not come back
+        const auto it = nodes_.find(database.empty() ? connectionInfo.database : database);
+        if (it == nodes_.end())
+            return nullptr;
+        auto* node = it->second.get();
+        if constexpr (requires { node->schemas; }) {
+            if (!schema.empty()) {
+                if (!node->schemasLoaded) {
+                    node->startSchemasLoadAsync();
+                    node->checkSchemasStatusAsync();
+                    if (!node->schemasLoaded)
+                        return nullptr;
+                }
+                for (auto& s : node->schemas)
+                    if (s->getName() == schema)
+                        return s.get();
+            }
+        }
+        return node; // no schema asked for, or it is gone: the database
+    }
+
     std::vector<IDatabaseNode*> loadedNodes() override {
         std::vector<IDatabaseNode*> out;
         for (auto& node : nodes_ | std::views::values) {

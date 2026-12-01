@@ -3,6 +3,7 @@
 #include "application.hpp"
 #include "database/database_node.hpp"
 #include "database/file_database.hpp"
+#include "database/lib_database_node.hpp"
 #include "database/redis.hpp"
 #include "database/s3.hpp"
 #include "imgui.h"
@@ -23,11 +24,18 @@
 #include "ui/tab/sqlite_sequence_viewer_tab.hpp"
 #include "ui/tab/table_editor_tab.hpp"
 #include "ui/tab/table_viewer_tab.hpp"
+#include "ui/tab/session_node.hpp"
+#include "utils/session_store.hpp"
+#include "imshell/frames.hpp"
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
+#include <utility>
 
 void TabManager::addTab(const std::shared_ptr<Tab>& tab) {
     tabs.push_back(tab);
@@ -984,4 +992,266 @@ void TabManager::renderOpenQuickly() {
         return;
     }
     ImGui::EndPopup();
+}
+
+// ── Session restore ───────────────────────────────────────────────────────────
+
+namespace {
+    // every saved tab comes back as this: a line of status until it first shows, then
+    // swapped in place for the real tab. a launch builds no editor and opens nothing (the
+    // first sql editor alone costs tens of ms), and tabs never looked at never connect
+    class RestoredTab final : public Tab {
+    public:
+        explicit RestoredTab(SavedTab saved)
+            : Tab(saved.name, static_cast<TabType>(saved.kind)), saved_(std::move(saved)),
+              draft_(std::exchange(saved_.draft, std::nullopt)) {}
+        [[nodiscard]] bool hasUnsavedChanges() const override {
+            return draft_.has_value();
+        }
+        // metadata only: the draft is copied when its revision moves, not with the tab list
+        [[nodiscard]] std::optional<SavedTab> sessionState() const override {
+            return saved_;
+        }
+        // one fixed revision: written again only under a new key
+        [[nodiscard]] std::uint64_t draftRevision() const override {
+            return draft_ ? 1 : 0;
+        }
+        [[nodiscard]] std::optional<std::string> draft() const override {
+            return draft_;
+        }
+        void render() override {
+            if (!opened_)
+                open();
+            ImGui::TextDisabled("%s", status_.c_str());
+        }
+
+    private:
+        void open();
+        std::shared_ptr<Tab> openTableViewer(const nlohmann::json& state);
+        SavedTab saved_;
+        std::optional<std::string> draft_;
+        std::string status_;
+        bool opened_ = false;
+    };
+
+    void RestoredTab::open() {
+        if (Application::getInstance().getTabManager()->restoreSettling()) {
+            status_ = "Opening...";
+            imshell::requestFrames();
+            return;
+        }
+        const auto state = nlohmann::json::parse(saved_.state, nullptr, false);
+        if (!state.is_object()) {
+            status_ = "This tab could not be restored.";
+            return;
+        }
+        std::shared_ptr<Tab> real;
+        if (getType() == TabType::SQL_EDITOR) {
+            // no connection needed to show the text: it binds itself once shown
+            auto editor = std::make_shared<SQLEditorTab>(getName(), nullptr, saved_.schema);
+            SavedTab withDraft = saved_;
+            withDraft.draft = draft_;
+            editor->restore(withDraft);
+            real = editor;
+        } else if (getType() == TabType::CSV_EDITOR) {
+            const std::string file = state.value("file", "");
+            std::error_code ec;
+            if (!std::filesystem::exists(file, ec)) {
+                status_ = "The file is no longer there: " + file;
+                return;
+            }
+            real = std::make_shared<CsvEditorTab>(getName(), file);
+        } else if (getType() == TabType::TABLE_VIEWER) {
+            real = openTableViewer(state);
+        }
+        if (!real)
+            return;
+        opened_ = true;
+        auto* manager = Application::getInstance().getTabManager();
+        manager->deferAfterRender([manager, id = getId(), real] { manager->replaceTab(id, real); });
+    }
+
+    std::shared_ptr<Tab> RestoredTab::openTableViewer(const nlohmann::json& state) {
+        const auto found = resolveSessionNode(saved_);
+        status_ = found.status;
+        if (!found.node)
+            return nullptr;
+        IDatabaseNode* node = found.node;
+        const std::string name = state.value("table", "");
+        const auto find = [&](const std::vector<Table>& list) -> const Table* {
+            const auto it = std::ranges::find(list, name, &Table::name);
+            return it != list.end() ? &*it : nullptr;
+        };
+        if (!node->isTablesLoaded() && !node->isLoadingTables())
+            node->startTablesLoadAsync();
+        node->checkLoadingStatus();
+        const Table* table = node->isTablesLoaded() ? find(node->getTables()) : nullptr;
+        // views, then materialized views, only when it is not a table: each is a catalog query
+        if (!table && node->isTablesLoaded()) {
+            if (!node->isViewsLoaded() && !node->isLoadingViews())
+                node->startViewsLoadAsync();
+            if (node->isViewsLoaded())
+                table = find(node->getViews());
+        }
+        auto* lib = dynamic_cast<LibDatabaseNode*>(node);
+        bool matviewsDone = !lib;
+        if (!table && lib && node->isViewsLoaded()) {
+            if (!lib->materializedViewsLoaded && !lib->isLoadingMaterializedViews())
+                lib->startMaterializedViewsLoadAsync();
+            matviewsDone = lib->materializedViewsLoaded && !lib->isLoadingMaterializedViews();
+            if (lib->materializedViewsLoaded)
+                table = find(lib->materializedViews);
+        }
+        if (!table) {
+            const bool done = node->isTablesLoaded() && node->isViewsLoaded() &&
+                              !node->isLoadingTables() && !node->isLoadingViews() &&
+                              matviewsDone;
+            if (done) {
+                status_ = name + " is no longer in " + node->getFullPath() + ".";
+            } else {
+                status_ = "Loading " + name + "...";
+                imshell::requestFrames();
+            }
+            return nullptr;
+        }
+        auto viewer = std::make_shared<TableViewerTab>(
+            getName(), node->getFullPath() + "." + table->name, *table, node);
+        viewer->restoreView(saved_);
+        return viewer;
+    }
+} // namespace
+
+void TabManager::replaceTab(const std::uint64_t id, const std::shared_ptr<Tab>& tab) {
+    const auto it = std::ranges::find_if(tabs, [id](const auto& t) { return t->getId() == id; });
+    if (it == tabs.end() || !tab)
+        return;
+    tab->takeIdentity(**it);
+    *it = tab;
+}
+
+void TabManager::syncSession() {
+    auto* store = Application::getInstance().sessionStore();
+    if (!store || sessionWorkspace_ < 0)
+        return;
+
+    // order, keys, revisions and the focused tab: a few integers per tab per frame
+    std::uint64_t sig = 1469598103934665603ull;
+    const auto mix = [&](const std::uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+    for (const auto& tab : tabs) {
+        if (tab->sessionKey == 0)
+            tab->sessionKey = store->newKey();
+        mix(static_cast<std::uint64_t>(tab->sessionKey));
+        mix(tab->sessionRevision());
+        if (const auto rev = tab->draftRevision(); rev != 0) {
+            auto& seen = draftSeen_[tab->sessionKey];
+            if (seen != rev) {
+                seen = rev;
+                store->saveDraft(tab->sessionKey, tab->draft());
+            }
+        }
+    }
+    const auto active = findTabById(activeTabId_);
+    const std::int64_t activeKey = active ? active->sessionKey : 0;
+    mix(static_cast<std::uint64_t>(activeKey));
+
+    if (sig != sessionSignature_) {
+        sessionSignature_ = sig;
+        std::vector<SavedTab> list;
+        for (const auto& tab : tabs) {
+            if (auto saved = tab->sessionState()) {
+                saved->key = tab->sessionKey;
+                list.push_back(std::move(*saved));
+            }
+        }
+        store->saveTabs(sessionWorkspace_, std::move(list), activeKey);
+    }
+
+    if (restoreFocusFrames_ > 0 && --restoreFocusFrames_ >= 0 && hasTabId(restoreFocus_))
+        requestTabFocus(restoreFocus_);
+
+    // a launch that got this far did not crash restoring
+    if (restoreConfirmAt_ && std::chrono::steady_clock::now() > *restoreConfirmAt_) {
+        restoreConfirmAt_.reset();
+        store->restoreSucceeded();
+    }
+}
+
+std::shared_ptr<Tab> TabManager::makeRestoredTab(const SavedTab& saved) {
+    switch (static_cast<TabType>(saved.kind)) {
+    case TabType::SQL_EDITOR:
+    case TabType::TABLE_VIEWER:
+    case TabType::CSV_EDITOR:
+        return std::make_shared<RestoredTab>(saved);
+    default:
+        return nullptr;
+    }
+}
+
+void TabManager::restoreSession(const int workspace, const bool openSaved) {
+    auto* store = Application::getInstance().sessionStore();
+    if (!store)
+        return;
+    sessionWorkspace_ = workspace;
+    sessionSignature_ = 0;
+    draftSeen_.clear();
+    // keys belong to a store: one created again (the setting turned back on) starts at 1
+    for (const auto& tab : tabs)
+        tab->sessionKey = 0;
+
+    if (!openSaved)
+        return;
+    if (store->takeLastRestoreCrashed()) {
+        // the last launch died soon after restoring, likely opening a connection: the tabs
+        // and drafts still come back, but nothing connects until the user does it
+        spdlog::warn("session: the last launch stopped while restoring; connections wait for "
+                     "the user");
+        holdSessionConnects(true);
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    std::int64_t activeKey = 0;
+    const auto saved = store->load(workspace, &activeKey);
+    if (saved.empty())
+        return;
+    store->beginRestore();
+    std::uint64_t focus = 0;
+    for (const auto& s : saved) {
+        std::shared_ptr<Tab> tab;
+        try {
+            tab = makeRestoredTab(s);
+        } catch (const std::exception& e) {
+            spdlog::warn("session: tab '{}' not restored: {}", s.name, e.what());
+        }
+        if (!tab)
+            continue;
+        tab->sessionKey = s.key;
+        addTab(tab);
+        draftSeen_[s.key] = tab->draftRevision(); // just loaded: nothing to write back
+        Application::getInstance().dockTabToCenter(tab->getWindowName());
+        if (s.key == activeKey || focus == 0)
+            focus = tab->getId();
+    }
+    if (focus != 0) {
+        requestTabFocus(focus);
+        restoreFocus_ = focus;
+        restoreFocusFrames_ = 3;
+    }
+    restoreConfirmAt_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    spdlog::info("session: restored {} of {} tab(s) in {} us", tabs.size(), saved.size(),
+                 std::chrono::duration_cast<std::chrono::microseconds>(
+                     std::chrono::steady_clock::now() - start)
+                     .count());
+}
+
+void TabManager::suspendSession() {
+    syncSession();
+    if (auto* store = Application::getInstance().sessionStore()) {
+        // a clean stop: whatever was restored did not crash
+        if (restoreConfirmAt_) {
+            restoreConfirmAt_.reset();
+            store->restoreSucceeded();
+        }
+        store->flush();
+    }
+    sessionWorkspace_ = -1;
 }

@@ -3,10 +3,13 @@
 #include "app_state.hpp"
 #include "imgui.h"
 #include "ui/tab/tab.hpp"
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class IDatabaseNode;
@@ -107,6 +110,24 @@ public:
     // invalidates it
     void deferAfterRender(std::function<void()> action);
 
+    // session restore (utils/session_store.hpp). syncSession runs every frame and only
+    // queues what changed: the tab list when a tab opens, closes, renames or rebinds, a
+    // draft when its text changes; the store writes it off the ui thread
+    void syncSession();
+    // the workspace's saved tabs, without connecting anything; openSaved false only
+    // starts saving the tabs already open
+    void restoreSession(int workspace, bool openSaved = true);
+    // save now and stop saving until the next restoreSession: the tabs are about to close
+    // for a workspace switch or quit, which must not read as the user closing them
+    void suspendSession();
+    // swap a tab for another in place: same window, position and session key
+    void replaceTab(std::uint64_t id, const std::shared_ptr<Tab>& tab);
+    // the frames right after a restore, while docking still picks which tab shows: a
+    // restored tab drawn now may not be the one the user sees, so it waits
+    [[nodiscard]] bool restoreSettling() const {
+        return restoreFocusFrames_ > 0;
+    }
+
 private:
     enum class CloseAction { None, CloseAll, CloseOthers, CloseLeft, CloseRight };
 
@@ -132,4 +153,13 @@ private:
     char openQuicklyQuery_[256] = {};
     int openQuicklyIndex_ = 0;
     std::string generateSQLEditorName() const;
+
+    int sessionWorkspace_ = -1; // -1: not saving
+    std::uint64_t sessionSignature_ = 0;
+    std::unordered_map<std::int64_t, std::uint64_t> draftSeen_;
+    std::optional<std::chrono::steady_clock::time_point> restoreConfirmAt_;
+    // docking a new window selects it in its first frames: focus the saved tab again then
+    std::uint64_t restoreFocus_ = 0;
+    int restoreFocusFrames_ = 0;
+    std::shared_ptr<Tab> makeRestoredTab(const SavedTab& saved);
 };

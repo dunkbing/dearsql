@@ -18,6 +18,7 @@
 #include "themes.hpp"
 #include "ui/alert.hpp"
 #include "ui/plan_view.hpp"
+#include "ui/tab/session_node.hpp"
 #include "ui/table_renderer.hpp"
 #include "utils/app_paths.hpp"
 #include "utils/file_dialog.hpp"
@@ -35,6 +36,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <ranges>
 #include <set>
 #include <spdlog/spdlog.h>
@@ -143,6 +145,8 @@ void SQLEditorTab::render() {
     // Sync editor palette with current app theme
     sqlEditor.SetPalette(
         dearsql::TextEditor::FromTheme(Application::getInstance().getCurrentColors()));
+    if (pendingBind_)
+        bindRestored();
     syncBoundNodePointer();
 
     // until the catalog is complete, then a cheap change check once a second
@@ -184,6 +188,7 @@ void SQLEditorTab::render() {
                 sqlQuery = newText;
                 sqlEditor.ClearErrorMarker(); // its offset is stale now
                 contentModified_ = true;
+                ++draftRevision_;
                 scheduleSyntaxCheck();
             }
         }
@@ -243,7 +248,7 @@ void SQLEditorTab::render() {
 
 void SQLEditorTab::renderConnectionInfo() {
     if (!node_) {
-        ImGui::Text("%s", LABEL_NO_DATABASE);
+        ImGui::Text("%s", restoreStatus_.empty() ? LABEL_NO_DATABASE : restoreStatus_.c_str());
         ImGui::Separator();
         return;
     }
@@ -587,6 +592,7 @@ void SQLEditorTab::switchNode(IDatabaseNode* newNode) {
     node_ = newNode;
     bindNode(node_);
     completionKeywordsSet_ = false;
+    touchSession();
 }
 
 void SQLEditorTab::renderToolbar(const bool narrow) {
@@ -1439,6 +1445,8 @@ void SQLEditorTab::saveScript() {
     out.close();
 
     contentModified_ = false;
+    ++draftRevision_; // saved: the draft goes
+    touchSession();
     persistScriptToAppState();
 
     // sync tab display name
@@ -1468,6 +1476,11 @@ void SQLEditorTab::persistScriptToAppState() {
                 s.databaseName = schemaNode->parentDbNode->name;
             s.schemaName = schemaNode->name;
         }
+    } else if (pendingBind_) {
+        // restored and not connected yet: keep the script on its connection
+        s.connectionId = pendingBind_->connectionId;
+        s.databaseName = pendingBind_->database;
+        s.schemaName = pendingBind_->schema;
     }
 
     if (scriptId_ == 0) {
@@ -1681,4 +1694,62 @@ void SQLEditorTab::renderParamPrompt() {
         }
     }
     ImGui::EndPopup();
+}
+
+// ── Session restore ───────────────────────────────────────────────────────────
+
+std::optional<std::string> SQLEditorTab::draft() const {
+    // a script's own text is in its file; an untitled tab has nowhere else
+    if (contentModified_ || (filePath_.empty() && !sqlQuery.empty()))
+        return sqlQuery;
+    return std::nullopt;
+}
+
+std::optional<SavedTab> SQLEditorTab::sessionState() const {
+    SavedTab t;
+    if (pendingBind_)
+        t = *pendingBind_;
+    else
+        describeSessionNode(node_, t);
+    t.kind = static_cast<int>(TabType::SQL_EDITOR);
+    t.name = getName();
+    nlohmann::json state = nlohmann::json::object();
+    if (scriptId_ != 0)
+        state["script"] = scriptId_;
+    if (!filePath_.empty())
+        state["file"] = filePath_;
+    t.state = state.dump();
+    return t;
+}
+
+void SQLEditorTab::restore(const SavedTab& saved) {
+    const auto state = nlohmann::json::parse(saved.state, nullptr, false);
+    const std::string file = state.is_object() ? state.value("file", "") : "";
+    if (!file.empty()) {
+        loadFromScript({.id = state.value("script", 0), .name = saved.name, .filePath = file});
+    }
+    if (saved.draft) {
+        const bool differs = *saved.draft != sqlQuery;
+        setQuery(*saved.draft);
+        contentModified_ = differs;
+    }
+    if (saved.connectionId != 0) {
+        pendingBind_ = SavedTab{.connectionId = saved.connectionId,
+                                .database = saved.database,
+                                .schema = saved.schema};
+        restoreStatus_ = "Waiting to connect";
+    }
+}
+
+void SQLEditorTab::bindRestored() {
+    const auto found = resolveSessionNode(*pendingBind_);
+    restoreStatus_ = found.status;
+    if (found.gone) { // an unbound editor, as a new one
+        pendingBind_.reset();
+        restoreStatus_.clear();
+        touchSession();
+    } else if (found.node) {
+        pendingBind_.reset();
+        switchNode(found.node);
+    }
 }

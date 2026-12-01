@@ -29,6 +29,7 @@
 #endif
 
 #include "themes.hpp"
+#include "utils/app_paths.hpp"
 #include "utils/file_dialog.hpp"
 #include "utils/reaper.hpp"
 #include "utils/sentry_utils.hpp"
@@ -186,6 +187,10 @@ bool Application::initialize() {
                              .stageArguments = "/verysilent /update=true"});
 
     restorePreviousConnections();
+    if (appState->getSetting("restore_tabs", "1") == "1") {
+        sessionStore_ = std::make_unique<SessionStore>(AppPaths::dataDir() / "session.db");
+        tabManager->restoreSession(currentWorkspaceId);
+    }
 
     signal(SIGTERM, signal_handler);
     signal(SIGINT, signal_handler);
@@ -227,9 +232,12 @@ void Application::cleanup() {
         AsyncOperationControl::skipWaitOnDestroy().store(true);
     }
 
-    // tabs hold raw pointers into the databases: they go first
+    // tabs hold raw pointers into the databases: they go first, saved before they do
     retireNodeHook = nullptr;
+    if (tabManager)
+        tabManager->suspendSession();
     tabManager.reset();
+    sessionStore_.reset();
 
     if (!fastShutdown) {
         for (auto& db : databases) {
@@ -298,6 +306,24 @@ void Application::setFontScale(const float scale) {
     ImGui::GetStyle().FontScaleMain = fontScale_;
     if (appState) {
         appState->setSetting("font_scale", std::format("{:.2f}", fontScale_));
+    }
+}
+
+void Application::setRestoreTabs(const bool on) {
+    if (on == restoreTabs())
+        return;
+    if (appState)
+        appState->setSetting("restore_tabs", on ? "1" : "0");
+    if (on) {
+        sessionStore_ = std::make_unique<SessionStore>(AppPaths::dataDir() / "session.db");
+        tabManager->restoreSession(currentWorkspaceId, false); // save what is open from now
+    } else {
+        tabManager->suspendSession();
+        sessionStore_.reset();
+        // off means forgotten: no old tabs come back when it is turned on again
+        std::error_code ec;
+        for (const char* f : {"session.db", "session.db-wal", "session.db-shm"})
+            std::filesystem::remove(AppPaths::dataDir() / f, ec);
     }
 }
 
@@ -662,6 +688,7 @@ bool Application::renameWorkspace(const int workspaceId, const std::string& name
 void Application::refreshWorkspaceConnections() {
     // tabs hold raw pointers into the databases: they go first
     if (tabManager) {
+        tabManager->suspendSession();
         tabManager->closeAllTabs();
     }
     databases.clear();
@@ -675,6 +702,8 @@ void Application::refreshWorkspaceConnections() {
     }
 
     clearSelectedDatabase();
+    if (tabManager)
+        tabManager->restoreSession(currentWorkspaceId);
 }
 
 void Application::dockTabToCenter(const std::string& tabName) const {
@@ -898,6 +927,7 @@ void Application::renderMainUI() {
         tabManager->renderTabs();
     }
     tabManager->renderOpenQuickly();
+    tabManager->syncSession();
 
     ImGui::PopStyleVar(1);
     ImGui::PopStyleColor(3);

@@ -23,12 +23,16 @@
 #include "ui/tab/sqlite_sequence_viewer_tab.hpp"
 #include "ui/tab/table_editor_tab.hpp"
 #include "ui/tab/table_viewer_tab.hpp"
+#include "ui/tab/session_node.hpp"
 #include "utils/session_store.hpp"
+#include "imshell/frames.hpp"
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 void TabManager::addTab(const std::shared_ptr<Tab>& tab) {
@@ -990,6 +994,106 @@ void TabManager::renderOpenQuickly() {
 
 // ── Session restore ───────────────────────────────────────────────────────────
 
+namespace {
+    // a saved tab that needs a connection, its data or a file read: a line of status
+    // until it first shows, then swapped in place for the real tab. it costs nothing at
+    // launch, and tabs never looked at never connect
+    class RestoredTab final : public Tab {
+    public:
+        explicit RestoredTab(SavedTab saved)
+            : Tab(saved.name, static_cast<TabType>(saved.kind)), saved_(std::move(saved)) {
+            saved_.draft.reset();
+        }
+        [[nodiscard]] std::optional<SavedTab> sessionState() const override {
+            return saved_;
+        }
+        void render() override {
+            if (!opened_)
+                open();
+            ImGui::TextDisabled("%s", status_.c_str());
+        }
+
+    private:
+        void open();
+        std::shared_ptr<Tab> openTableViewer(const nlohmann::json& state);
+        SavedTab saved_;
+        std::string status_;
+        bool opened_ = false;
+    };
+
+    void RestoredTab::open() {
+        const auto state = nlohmann::json::parse(saved_.state, nullptr, false);
+        if (!state.is_object()) {
+            status_ = "This tab could not be restored.";
+            return;
+        }
+        std::shared_ptr<Tab> real;
+        if (getType() == TabType::CSV_EDITOR) {
+            const std::string file = state.value("file", "");
+            std::error_code ec;
+            if (!std::filesystem::exists(file, ec)) {
+                status_ = "The file is no longer there: " + file;
+                return;
+            }
+            real = std::make_shared<CsvEditorTab>(getName(), file);
+        } else if (getType() == TabType::TABLE_VIEWER) {
+            real = openTableViewer(state);
+        }
+        if (!real)
+            return;
+        opened_ = true;
+        auto* manager = Application::getInstance().getTabManager();
+        manager->deferAfterRender([manager, id = getId(), real] { manager->replaceTab(id, real); });
+    }
+
+    std::shared_ptr<Tab> RestoredTab::openTableViewer(const nlohmann::json& state) {
+        const auto found = resolveSessionNode(saved_);
+        status_ = found.status;
+        if (!found.node)
+            return nullptr;
+        IDatabaseNode* node = found.node;
+        const std::string name = state.value("table", "");
+        const auto find = [&](const std::vector<Table>& list) -> const Table* {
+            const auto it = std::ranges::find(list, name, &Table::name);
+            return it != list.end() ? &*it : nullptr;
+        };
+        if (!node->isTablesLoaded() && !node->isLoadingTables())
+            node->startTablesLoadAsync();
+        node->checkLoadingStatus();
+        const Table* table = node->isTablesLoaded() ? find(node->getTables()) : nullptr;
+        // a view only when it is not a table: views are a second catalog query
+        if (!table && node->isTablesLoaded()) {
+            if (!node->isViewsLoaded() && !node->isLoadingViews())
+                node->startViewsLoadAsync();
+            if (node->isViewsLoaded())
+                table = find(node->getViews());
+        }
+        if (!table) {
+            const bool done = node->isTablesLoaded() && node->isViewsLoaded() &&
+                              !node->isLoadingTables() && !node->isLoadingViews();
+            if (done) {
+                status_ = name + " is no longer in " + node->getFullPath() + ".";
+            } else {
+                status_ = "Loading " + name + "...";
+                imshell::requestFrames();
+            }
+            return nullptr;
+        }
+        auto viewer = std::make_shared<TableViewerTab>(
+            getName(), node->getFullPath() + "." + table->name, *table, node);
+        viewer->restoreView(saved_);
+        return viewer;
+    }
+} // namespace
+
+void TabManager::replaceTab(const std::uint64_t id, const std::shared_ptr<Tab>& tab) {
+    const auto it = std::ranges::find_if(tabs, [id](const auto& t) { return t->getId() == id; });
+    if (it == tabs.end() || !tab)
+        return;
+    tab->takeIdentity(**it);
+    *it = tab;
+}
+
 void TabManager::syncSession() {
     auto* store = Application::getInstance().sessionStore();
     if (!store || sessionWorkspace_ < 0)
@@ -1041,6 +1145,9 @@ std::shared_ptr<Tab> TabManager::makeRestoredTab(const SavedTab& saved) {
         tab->restore(saved);
         return tab;
     }
+    case TabType::TABLE_VIEWER:
+    case TabType::CSV_EDITOR:
+        return std::make_shared<RestoredTab>(saved);
     default:
         return nullptr;
     }
@@ -1081,6 +1188,7 @@ void TabManager::restoreSession(const int workspace, const bool openSaved) {
             continue;
         tab->sessionKey = s.key;
         addTab(tab);
+        draftSeen_[s.key] = tab->draftRevision(); // just loaded: nothing to write back
         Application::getInstance().dockTabToCenter(tab->getWindowName());
         if (s.key == activeKey || focus == 0)
             focus = tab->getId();

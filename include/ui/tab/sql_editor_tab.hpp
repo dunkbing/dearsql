@@ -230,12 +230,7 @@ private:
     bool contentModified_ = false;
     std::uint64_t draftRevision_ = 0;
     // a restored tab waits for its connection: bound in render(), while it shows
-    struct PendingBind {
-        int connectionId = 0;
-        std::string database;
-        std::string schema;
-    };
-    std::optional<PendingBind> pendingBind_;
+    std::optional<SavedTab> pendingBind_; // connection id, database, schema
     std::string restoreStatus_;
     void bindRestored();
     bool renamingScript_ = false;

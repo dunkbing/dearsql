@@ -55,6 +55,11 @@ public:
         return loadingError;
     }
 
+    // session restore: the table, filter, sort and page
+    [[nodiscard]] std::optional<SavedTab> sessionState() const override;
+    // a restored tab: the saved filter, sort and page instead of the first load
+    void restoreView(const SavedTab& saved);
+
     void loadDataAsync();
     void checkAsyncLoadStatus();
     void nextPage();

@@ -120,6 +120,8 @@ public:
     // save now and stop saving until the next restoreSession: the tabs are about to close
     // for a workspace switch or quit, which must not read as the user closing them
     void suspendSession();
+    // swap a tab for another in place: same window, position and session key
+    void replaceTab(std::uint64_t id, const std::shared_ptr<Tab>& tab);
 
 private:
     enum class CloseAction { None, CloseAll, CloseOthers, CloseLeft, CloseRight };

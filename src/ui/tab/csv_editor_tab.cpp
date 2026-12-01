@@ -1,4 +1,5 @@
 #include "ui/tab/csv_editor_tab.hpp"
+#include <nlohmann/json.hpp>
 #include "IconsFontAwesome6.h"
 #include "application.hpp"
 #include "dearsql/backends/duckdb_connection.hpp"
@@ -569,4 +570,12 @@ void CsvEditorTab::renderDialogs() {
     }
     ImGui::EndPopup();
     ImGui::PopStyleVar();
+}
+
+std::optional<SavedTab> CsvEditorTab::sessionState() const {
+    SavedTab t;
+    t.kind = static_cast<int>(TabType::CSV_EDITOR);
+    t.name = getName();
+    t.state = nlohmann::json{{"file", filePath_}}.dump();
+    return t;
 }

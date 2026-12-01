@@ -66,6 +66,12 @@ public:
     // restored after a restart (TabManager::syncSession): the key stays with the tab
     // across launches; sessionState() nullopt keeps the tab out of the session
     std::int64_t sessionKey = 0;
+    // a restored placeholder's id and key: same window, so the same dock slot and position
+    void takeIdentity(const Tab& from) {
+        id_ = from.id_;
+        sessionKey = from.sessionKey;
+        refreshWindowName();
+    }
     [[nodiscard]] virtual std::optional<SavedTab> sessionState() const {
         return std::nullopt;
     }

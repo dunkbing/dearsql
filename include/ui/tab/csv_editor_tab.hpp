@@ -38,6 +38,8 @@ public:
     [[nodiscard]] const std::string& getFilePath() const {
         return filePath_;
     }
+    // session restore: the file; unsaved cell edits are not kept
+    [[nodiscard]] std::optional<SavedTab> sessionState() const override;
 
 private:
     enum class Dialog { None, ConfirmReload, Message };

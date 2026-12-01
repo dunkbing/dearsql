@@ -136,12 +136,10 @@ std::vector<std::vector<std::string>> LibDatabaseNode::getTableData(const Table&
                                                                     int offset,
                                                                     const std::string& whereClause,
                                                                     const std::string& orderBy) {
-    return load<std::vector<std::string>>("getTableData",
-                                          [&](dearsql::IDatabase& db) {
-                                              return db.getTableData(table, limit, offset,
-                                                                     whereClause, orderBy);
-                                          })
-        .items;
+    // throws: the table viewer shows the error (a bad filter is not "no rows")
+    return withHandle([&](dearsql::IDatabase& db) {
+        return db.getTableData(table, limit, offset, whereClause, orderBy);
+    });
 }
 
 std::vector<std::string> LibDatabaseNode::getColumnNames(const Table& table) {
@@ -151,11 +149,7 @@ std::vector<std::string> LibDatabaseNode::getColumnNames(const Table& table) {
 }
 
 int LibDatabaseNode::getRowCount(const Table& table, const std::string& whereClause) {
-    std::string err;
-    return libCall(err, "getRowCount", [&] {
-        return withHandle(
-            [&](dearsql::IDatabase& db) { return db.getRowCount(table, whereClause); });
-    });
+    return withHandle([&](dearsql::IDatabase& db) { return db.getRowCount(table, whereClause); });
 }
 
 std::pair<bool, std::string> LibDatabaseNode::getTableDdl(const Table& table) {

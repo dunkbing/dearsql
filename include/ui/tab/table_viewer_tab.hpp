@@ -51,6 +51,9 @@ public:
     [[nodiscard]] bool isLoading() const {
         return dataLoadOp.isRunning();
     }
+    [[nodiscard]] const std::string& getLoadingError() const {
+        return loadingError;
+    }
 
     void loadDataAsync();
     void checkAsyncLoadStatus();

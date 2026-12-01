@@ -73,12 +73,11 @@ std::vector<std::vector<std::string>> FileDatabase::getTableData(const Table& ta
                                                                  int offset,
                                                                  const std::string& whereClause,
                                                                  const std::string& orderBy) {
-    std::string err;
+    // throws, like LibDatabaseNode's
     auto db = handle();
     if (!db)
-        return {};
-    return libCall(err, "getTableData",
-                   [&] { return db->getTableData(table, limit, offset, whereClause, orderBy); });
+        throw std::runtime_error("Database not connected");
+    return db->getTableData(table, limit, offset, whereClause, orderBy);
 }
 
 std::vector<std::string> FileDatabase::getColumnNames(const Table& table) {
@@ -89,10 +88,10 @@ std::vector<std::string> FileDatabase::getColumnNames(const Table& table) {
 }
 
 int FileDatabase::getRowCount(const Table& table, const std::string& whereClause) {
-    std::string err;
     auto db = handle();
-    return db ? libCall(err, "getRowCount", [&] { return db->getRowCount(table, whereClause); })
-              : 0;
+    if (!db)
+        throw std::runtime_error("Database not connected");
+    return db->getRowCount(table, whereClause);
 }
 
 std::pair<bool, std::string> FileDatabase::getTableDdl(const Table& table) {

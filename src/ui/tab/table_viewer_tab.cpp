@@ -300,13 +300,14 @@ void TableViewerTab::render() {
                 tableRenderer->render("TableData");
             }
         } else {
-            if (!currentFilter.empty()) {
+            if (hasLoadingError) {
+                // the message itself is in the banner above
+                ImGui::TextColored(colors.destructive, "Error loading data");
+            } else if (!currentFilter.empty()) {
                 ImGui::Text("No rows match the filter: %s", currentFilter.c_str());
                 ImGui::TextColored(
                     ImVec4(0.6f, 0.6f, 0.6f, 1.0f),
                     "Try a different filter condition or click 'Clear Filter' to see all data.");
-            } else if (hasLoadingError) {
-                ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "Error loading data");
             } else {
                 ImGui::Text("No data to display. Execute a query to see results here.");
             }
@@ -346,7 +347,8 @@ void TableViewerTab::render() {
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), lineEnd - paginationWidth_));
     const float paginationStart = ImGui::GetCursorScreenPos().x;
 
-    const int totalPages = (totalRows + rowsPerPage - 1) / rowsPerPage;
+    // an empty result is still one (empty) page, not "1 of 0"
+    const int totalPages = std::max(1, (totalRows + rowsPerPage - 1) / rowsPerPage);
 
     ImGui::PushStyleColor(ImGuiCol_Text, colors.primary);
     if (!narrow) {
@@ -486,7 +488,7 @@ void TableViewerTab::lastPage() {
         return;
 
     const int totalPages = (totalRows + rowsPerPage - 1) / rowsPerPage;
-    currentPage = totalPages - 1;
+    currentPage = std::max(0, totalPages - 1);
     loadDataAsync();
 }
 

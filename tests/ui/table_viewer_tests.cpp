@@ -231,6 +231,12 @@ void RegisterTableViewerTests(ImGuiTestEngine* engine) {
         tab->setFilter("id <= 10");
         settle();
         IM_CHECK(tab->getTotalRows() == 10);
+        IM_CHECK(tab->getLoadingError().empty());
+
+        // invalid SQL is an error, not "no rows match"
+        tab->setFilter("id = = 3");
+        settle();
+        IM_CHECK(!tab->getLoadingError().empty());
 
         tabs->closeTabsForDatabase(db.get());
         app.removeDatabase(db);

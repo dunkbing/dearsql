@@ -319,8 +319,8 @@ namespace {
 #endif
 
     private:
-        // pages through the table; stops early on cancel or an empty page (the
-        // provider reports read errors as no rows)
+        // pages through the table; stops early on cancel or an empty page. read
+        // errors throw, and run() turns them into the result's error
         template <typename F> void forEachRow(const Table& table, F&& onRow) {
             const int total = provider_->getRowCount(table);
             progress_.rowsTotal.store(std::max(total, 0), std::memory_order_relaxed);
@@ -442,6 +442,7 @@ namespace TableExporter {
         };
 
         bool ok = true;
+        try {
         if (request.format == ExportFormat::XLSX) {
 #ifndef DEARSQL_MOBILE
             xlsx::Writer out(request.path);
@@ -477,6 +478,10 @@ namespace TableExporter {
                     (std::filesystem::path(request.path) / (table.name + "." + ext)).string();
                 ok = writeFile(path, {table});
             }
+        }
+        } catch (const std::exception& e) {
+            result.error = e.what();
+            ok = false;
         }
         result.rows = progress.rowsWritten.load();
         result.cancelled = progress.cancelRequested.load();

@@ -16,5 +16,8 @@ struct SessionNode {
 // ui thread, while the tab shows: connects the saved connection on first call (never
 // at launch) and finds the node once it is listed
 SessionNode resolveSessionNode(const SavedTab& saved);
+// after a launch that died restoring: tabs never open a connection themselves, the
+// user does it from the sidebar (and the tab binds then)
+void holdSessionConnects(bool hold);
 // the connection id, database and schema of `node` into `out`
 void describeSessionNode(const IDatabaseNode* node, SavedTab& out);

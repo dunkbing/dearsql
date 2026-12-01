@@ -122,6 +122,11 @@ public:
     void suspendSession();
     // swap a tab for another in place: same window, position and session key
     void replaceTab(std::uint64_t id, const std::shared_ptr<Tab>& tab);
+    // the frames right after a restore, while docking still picks which tab shows: a
+    // restored tab drawn now may not be the one the user sees, so it waits
+    [[nodiscard]] bool restoreSettling() const {
+        return restoreFocusFrames_ > 0;
+    }
 
 private:
     enum class CloseAction { None, CloseAll, CloseOthers, CloseLeft, CloseRight };
@@ -153,5 +158,8 @@ private:
     std::uint64_t sessionSignature_ = 0;
     std::unordered_map<std::int64_t, std::uint64_t> draftSeen_;
     std::optional<std::chrono::steady_clock::time_point> restoreConfirmAt_;
+    // docking a new window selects it in its first frames: focus the saved tab again then
+    std::uint64_t restoreFocus_ = 0;
+    int restoreFocusFrames_ = 0;
     std::shared_ptr<Tab> makeRestoredTab(const SavedTab& saved);
 };

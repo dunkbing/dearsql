@@ -995,14 +995,16 @@ void TabManager::renderOpenQuickly() {
 // ── Session restore ───────────────────────────────────────────────────────────
 
 namespace {
-    // a saved tab that needs a connection, its data or a file read: a line of status
-    // until it first shows, then swapped in place for the real tab. it costs nothing at
-    // launch, and tabs never looked at never connect
+    // every saved tab comes back as this: a line of status until it first shows, then
+    // swapped in place for the real tab. a launch builds no editor and opens nothing (the
+    // first sql editor alone costs tens of ms), and tabs never looked at never connect
     class RestoredTab final : public Tab {
     public:
         explicit RestoredTab(SavedTab saved)
-            : Tab(saved.name, static_cast<TabType>(saved.kind)), saved_(std::move(saved)) {
-            saved_.draft.reset();
+            : Tab(saved.name, static_cast<TabType>(saved.kind)), saved_(std::move(saved)) {}
+        // its draft stays in the store untouched until the editor takes it over
+        [[nodiscard]] bool hasUnsavedChanges() const override {
+            return saved_.draft.has_value();
         }
         [[nodiscard]] std::optional<SavedTab> sessionState() const override {
             return saved_;
@@ -1022,13 +1024,23 @@ namespace {
     };
 
     void RestoredTab::open() {
+        if (Application::getInstance().getTabManager()->restoreSettling()) {
+            status_ = "Opening...";
+            imshell::requestFrames();
+            return;
+        }
         const auto state = nlohmann::json::parse(saved_.state, nullptr, false);
         if (!state.is_object()) {
             status_ = "This tab could not be restored.";
             return;
         }
         std::shared_ptr<Tab> real;
-        if (getType() == TabType::CSV_EDITOR) {
+        if (getType() == TabType::SQL_EDITOR) {
+            // no connection needed to show the text: it binds itself once shown
+            auto editor = std::make_shared<SQLEditorTab>(getName(), nullptr, saved_.schema);
+            editor->restore(saved_);
+            real = editor;
+        } else if (getType() == TabType::CSV_EDITOR) {
             const std::string file = state.value("file", "");
             std::error_code ec;
             if (!std::filesystem::exists(file, ec)) {
@@ -1131,6 +1143,9 @@ void TabManager::syncSession() {
         store->saveTabs(sessionWorkspace_, std::move(list), activeKey);
     }
 
+    if (restoreFocusFrames_ > 0 && --restoreFocusFrames_ >= 0 && hasTabId(restoreFocus_))
+        requestTabFocus(restoreFocus_);
+
     // a launch that got this far did not crash restoring
     if (restoreConfirmAt_ && std::chrono::steady_clock::now() > *restoreConfirmAt_) {
         restoreConfirmAt_.reset();
@@ -1140,11 +1155,7 @@ void TabManager::syncSession() {
 
 std::shared_ptr<Tab> TabManager::makeRestoredTab(const SavedTab& saved) {
     switch (static_cast<TabType>(saved.kind)) {
-    case TabType::SQL_EDITOR: {
-        auto tab = std::make_shared<SQLEditorTab>(saved.name, nullptr, saved.schema);
-        tab->restore(saved);
-        return tab;
-    }
+    case TabType::SQL_EDITOR:
     case TabType::TABLE_VIEWER:
     case TabType::CSV_EDITOR:
         return std::make_shared<RestoredTab>(saved);
@@ -1164,10 +1175,11 @@ void TabManager::restoreSession(const int workspace, const bool openSaved) {
     if (!openSaved)
         return;
     if (store->takeLastRestoreCrashed()) {
-        // the last launch died opening these: start empty rather than crash again
-        spdlog::warn("session: the last restore did not finish; starting without saved tabs");
-        store->restoreSucceeded();
-        return;
+        // the last launch died soon after restoring, likely opening a connection: the tabs
+        // and drafts still come back, but nothing connects until the user does it
+        spdlog::warn("session: the last launch stopped while restoring; connections wait for "
+                     "the user");
+        holdSessionConnects(true);
     }
 
     const auto start = std::chrono::steady_clock::now();
@@ -1193,8 +1205,11 @@ void TabManager::restoreSession(const int workspace, const bool openSaved) {
         if (s.key == activeKey || focus == 0)
             focus = tab->getId();
     }
-    if (focus != 0)
+    if (focus != 0) {
         requestTabFocus(focus);
+        restoreFocus_ = focus;
+        restoreFocusFrames_ = 3;
+    }
     restoreConfirmAt_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     spdlog::info("session: restored {} of {} tab(s) in {} us", tabs.size(), saved.size(),
                  std::chrono::duration_cast<std::chrono::microseconds>(
@@ -1204,7 +1219,13 @@ void TabManager::restoreSession(const int workspace, const bool openSaved) {
 
 void TabManager::suspendSession() {
     syncSession();
-    if (auto* store = Application::getInstance().sessionStore())
+    if (auto* store = Application::getInstance().sessionStore()) {
+        // a clean stop: whatever was restored did not crash
+        if (restoreConfirmAt_) {
+            restoreConfirmAt_.reset();
+            store->restoreSucceeded();
+        }
         store->flush();
+    }
     sessionWorkspace_ = -1;
 }

@@ -320,6 +320,10 @@ void Application::setRestoreTabs(const bool on) {
     } else {
         tabManager->suspendSession();
         sessionStore_.reset();
+        // off means forgotten: no old tabs come back when it is turned on again
+        std::error_code ec;
+        for (const char* f : {"session.db", "session.db-wal", "session.db-shm"})
+            std::filesystem::remove(AppPaths::dataDir() / f, ec);
     }
 }
 

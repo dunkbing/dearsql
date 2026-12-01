@@ -1476,6 +1476,11 @@ void SQLEditorTab::persistScriptToAppState() {
                 s.databaseName = schemaNode->parentDbNode->name;
             s.schemaName = schemaNode->name;
         }
+    } else if (pendingBind_) {
+        // restored and not connected yet: keep the script on its connection
+        s.connectionId = pendingBind_->connectionId;
+        s.databaseName = pendingBind_->database;
+        s.schemaName = pendingBind_->schema;
     }
 
     if (scriptId_ == 0) {

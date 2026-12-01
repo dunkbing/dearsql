@@ -7,8 +7,12 @@
 #include "ui/tab/sql_editor_tab.hpp"
 #include "ui/tab/table_viewer_tab.hpp"
 #include "ui/tab_manager.hpp"
+#include "utils/app_paths.hpp"
+#include "utils/session_store.hpp"
 #include <chrono>
+#include <cstdlib>
 #include <memory>
+#include <vector>
 
 namespace {
     std::shared_ptr<SQLEditorTab> findEditor(TabManager& tabs, const std::string& name) {
@@ -16,6 +20,16 @@ namespace {
             if (tab->getName() == name)
                 if (auto e = std::dynamic_pointer_cast<SQLEditorTab>(tab))
                     return e;
+        return nullptr;
+    }
+    // restored tabs are placeholders until they show: wait for the real editor
+    std::shared_ptr<SQLEditorTab> waitEditor(ImGuiTestContext* ctx, TabManager& tabs,
+                                             const std::string name) {
+        for (int i = 0; i < 200; ++i) {
+            if (auto e = findEditor(tabs, name))
+                return e;
+            ctx->Yield();
+        }
         return nullptr;
     }
 } // namespace
@@ -51,7 +65,7 @@ void RegisterSessionTests(ImGuiTestEngine* engine) {
         tab.reset();
         tabs->restoreSession(app.getCurrentWorkspaceId());
 
-        auto restored = findEditor(*tabs, name);
+        auto restored = waitEditor(ctx, *tabs, name);
         IM_CHECK_SILENT(restored != nullptr);
         IM_CHECK_STR_EQ(restored->getQuery().c_str(), "SELECT 42 AS answer");
         IM_CHECK(restored->hasUnsavedChanges());
@@ -173,5 +187,91 @@ void RegisterSessionTests(ImGuiTestEngine* engine) {
         tabs->closeAllTabs();
         app.removeDatabase(db);
         ctx->Yield();
+    };
+
+    // tabs never connect at launch: only the one that shows, and only once it shows
+    t = IM_REGISTER_TEST(engine, "Session", "Only the shown tab connects");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        auto& app = Application::getInstance();
+        auto* tabs = app.getTabManager();
+        auto* store = app.sessionStore();
+        IM_CHECK_SILENT(store != nullptr);
+        const int workspace = app.getCurrentWorkspaceId();
+
+        std::vector<std::shared_ptr<FileDatabase>> dbs;
+        std::vector<SavedTab> saved;
+        for (int i = 0; i < 3; ++i) {
+            DatabaseConnectionInfo info;
+            info.type = DatabaseType::SQLITE;
+            info.name = "Lazy" + std::to_string(i);
+            info.path = (AppPaths::dataDir() / ("lazy" + std::to_string(i) + ".sqlite")).string();
+            auto db = std::make_shared<FileDatabase>(info);
+            db->setConnectionId(4500 + i);
+            app.addDatabase(db);
+            dbs.push_back(db);
+            saved.push_back({.key = store->newKey(),
+                             .kind = static_cast<int>(TabType::SQL_EDITOR),
+                             .name = "Lazy editor " + std::to_string(i),
+                             .connectionId = 4500 + i,
+                             .database = "main",
+                             .state = "{}"});
+        }
+        const std::int64_t activeKey = saved[1].key;
+
+        tabs->suspendSession();
+        tabs->closeAllTabs();
+        store->saveTabs(workspace, saved, activeKey);
+        store->flush();
+        tabs->restoreSession(workspace);
+        IM_CHECK_EQ(tabs->getTabCount(), (size_t)3);
+
+        auto lazy1 = waitEditor(ctx, *tabs, "Lazy editor 1");
+        IM_CHECK_SILENT(lazy1 != nullptr);
+        for (int i = 0; i < 200 && lazy1->getDatabaseNode() == nullptr; ++i)
+            ctx->Yield();
+        IM_CHECK(lazy1->getDatabaseNode() == dbs[1].get());
+        ctx->Yield(20);
+        // hidden tabs are still placeholders: no editor built, nothing connected for them
+        IM_CHECK(findEditor(*tabs, "Lazy editor 0") == nullptr);
+        IM_CHECK(findEditor(*tabs, "Lazy editor 2") == nullptr);
+
+        tabs->closeAllTabs();
+        for (auto& db : dbs) {
+            tabs->closeTabsForDatabase(db.get());
+            app.removeDatabase(db);
+        }
+        ctx->Yield();
+    };
+
+    // the real launch path, across processes: run ui_tests with DEARSQL_UI_TESTS_REAL_HOME=1,
+    // HOME=<scratch dir> and DEARSQL_SESSION_RELAUNCH=seed once, then =check (twice, which
+    // also proves a quick quit keeps the tabs). does nothing without the variable
+    t = IM_REGISTER_TEST(engine, "Session", "Relaunch");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        const char* mode = std::getenv("DEARSQL_SESSION_RELAUNCH");
+        if (!mode)
+            return;
+        constexpr const char* kText = "SELECT 'it came back' AS relaunch";
+        auto& app = Application::getInstance();
+        auto* tabs = app.getTabManager();
+        if (std::string(mode) == "seed") {
+            DatabaseConnectionInfo info;
+            info.type = DatabaseType::SQLITE;
+            info.name = "RelaunchDB";
+            info.path = ":memory:";
+            static auto db = std::make_shared<FileDatabase>(info); // lives until exit
+            IM_CHECK_SILENT(db->connect().first);
+            auto tab = std::dynamic_pointer_cast<SQLEditorTab>(tabs->createSQLEditorTab("", db.get()));
+            IM_CHECK_SILENT(tab != nullptr);
+            tab->setQuery(kText);
+            ctx->Yield(3); // the quit saves the rest
+            return;
+        }
+        IM_CHECK_EQ(tabs->getTabCount(), (size_t)1);
+        const std::string name = tabs->getTabs().front()->getName(); // a copy: the swap frees it
+        const auto restored = waitEditor(ctx, *tabs, name);
+        IM_CHECK_SILENT(restored != nullptr);
+        IM_CHECK_STR_EQ(restored->getQuery().c_str(), kText);
+        IM_CHECK(restored->hasUnsavedChanges());
     };
 }

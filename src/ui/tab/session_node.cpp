@@ -4,8 +4,22 @@
 #include "database/db_interface.hpp"
 #include "imshell/frames.hpp"
 
+namespace {
+    bool g_hold = false;
+}
+
+void holdSessionConnects(const bool hold) {
+    g_hold = hold;
+}
+
 SessionNode resolveSessionNode(const SavedTab& saved) {
     SessionNode out;
+    if (Application::getInstance().getTabManager()->restoreSettling()) {
+        out.waiting = true;
+        out.status = "Waiting to connect";
+        imshell::requestFrames();
+        return out;
+    }
     DatabaseInterface* db = nullptr;
     for (const auto& d : Application::getInstance().getDatabases()) {
         if (d && d->getConnectionId() == saved.connectionId) {
@@ -22,6 +36,10 @@ SessionNode resolveSessionNode(const SavedTab& saved) {
     if (!db->isConnected()) {
         db->checkConnectionStatusAsync(); // also when the sidebar is hidden
         if (!db->isConnected()) {
+            if (g_hold && !db->isConnecting()) {
+                out.status = "Connect " + label + " in the sidebar to open this tab.";
+                return out;
+            }
             if (!db->isConnecting() && !db->hasAttemptedConnection())
                 db->startConnectionAsync();
             if (db->isConnecting()) {

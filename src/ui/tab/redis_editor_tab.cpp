@@ -438,7 +438,10 @@ void RedisEditorTab::render() {
                     --pendingFocusFrames_;
                 }
                 editor_.Render("##Redis", ImVec2(-1, -1), true);
-                command_ = editor_.GetText();
+                if (std::string text = editor_.GetText(); text != command_) {
+                    command_ = std::move(text);
+                    ++draftRevision_;
+                }
             }
             ImGui::EndChild();
 
@@ -687,6 +690,7 @@ void RedisEditorTab::startCommandExecutionAsync(const std::string& cmd) {
     if (autoClearEditor_) {
         editor_.SetText("");
         command_.clear();
+        ++draftRevision_;
     }
 
     RedisDatabase* db = db_;
@@ -739,4 +743,21 @@ void RedisEditorTab::checkCommandExecutionStatus() {
                                      static_cast<ptrdiff_t>(resultHistory_.size() - maxHistory));
         }
     });
+}
+
+std::optional<SavedTab> RedisEditorTab::sessionState() const {
+    return SavedTab{.kind = static_cast<int>(TabType::REDIS_EDITOR),
+                    .name = getName(),
+                    .connectionId = db_ ? db_->getConnectionId() : 0,
+                    .state = "{}"};
+}
+
+std::optional<std::string> RedisEditorTab::draft() const {
+    return command_.empty() ? std::nullopt : std::optional(command_);
+}
+
+void RedisEditorTab::setText(const std::string& text) {
+    editor_.SetText(text);
+    command_ = text;
+    ++draftRevision_;
 }

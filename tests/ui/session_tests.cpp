@@ -2,8 +2,11 @@
 
 #include "application.hpp"
 #include "database/file_database.hpp"
+#include "imgui_internal.h"
 #include "imgui_te_context.h"
 #include "imgui_te_engine.h"
+#include "ui/tab/mongo_editor_tab.hpp"
+#include "ui/tab/redis_editor_tab.hpp"
 #include "ui/tab/sql_editor_tab.hpp"
 #include "ui/tab/table_viewer_tab.hpp"
 #include "ui/tab_manager.hpp"
@@ -183,6 +186,69 @@ void RegisterSessionTests(ImGuiTestEngine* engine) {
         tabs->restoreSession(workspace, false);
         tabs->closeTabsForDatabase(db.get());
         app.removeDatabase(db);
+        ctx->Yield();
+    };
+
+    // mongo and redis editors keep their text; with no connection left they open unbound
+    t = IM_REGISTER_TEST(engine, "Session", "Mongo and Redis editors keep their text");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        auto& app = Application::getInstance();
+        auto* tabs = app.getTabManager();
+        const int workspace = app.getCurrentWorkspaceId();
+        constexpr const char* kMongo = R"({ "collection": "users", "command": "find" })";
+        constexpr const char* kRedis = "GET session:42";
+
+        tabs->suspendSession();
+        tabs->closeAllTabs();
+        tabs->restoreSession(workspace, false);
+        auto mongo = std::make_shared<MongoEditorTab>("Mongo draft", nullptr);
+        auto redis = std::make_shared<RedisEditorTab>("Redis draft", nullptr);
+        tabs->addTab(mongo);
+        tabs->addTab(redis);
+        mongo->setText(kMongo);
+        redis->setText(kRedis);
+        ctx->Yield(2);
+        tabs->suspendSession();
+
+        std::int64_t active = 0;
+        int found = 0;
+        for (const auto& s : app.sessionStore()->load(workspace, &active)) {
+            if (s.name == "Mongo draft") {
+                IM_CHECK_EQ(s.kind, static_cast<int>(TabType::MONGO_EDITOR));
+                IM_CHECK_STR_EQ(s.draft.value_or("").c_str(), kMongo);
+                ++found;
+            } else if (s.name == "Redis draft") {
+                IM_CHECK_EQ(s.kind, static_cast<int>(TabType::REDIS_EDITOR));
+                IM_CHECK_STR_EQ(s.draft.value_or("").c_str(), kRedis);
+                ++found;
+            }
+        }
+        IM_CHECK_EQ(found, 2);
+
+        tabs->closeAllTabs();
+        mongo.reset();
+        redis.reset();
+        tabs->restoreSession(workspace);
+        std::shared_ptr<MongoEditorTab> m;
+        std::shared_ptr<RedisEditorTab> r;
+        for (int i = 0; i < 200 && !(m && r); ++i) {
+            for (const auto& tab : tabs->getTabs()) {
+                if (!m)
+                    m = std::dynamic_pointer_cast<MongoEditorTab>(tab);
+                if (!r)
+                    r = std::dynamic_pointer_cast<RedisEditorTab>(tab);
+                // a placeholder opens when it shows: show each in turn
+                if (!std::dynamic_pointer_cast<MongoEditorTab>(tab) &&
+                    !std::dynamic_pointer_cast<RedisEditorTab>(tab))
+                    if (auto* w = ImGui::FindWindowByName(tab->getWindowName().c_str()))
+                        ctx->WindowFocus(w->ID);
+            }
+            ctx->Yield();
+        }
+        IM_CHECK_SILENT(m != nullptr && r != nullptr);
+        IM_CHECK_STR_EQ(m->draft().value_or("").c_str(), kMongo);
+        IM_CHECK_STR_EQ(r->draft().value_or("").c_str(), kRedis);
+        tabs->closeAllTabs();
         ctx->Yield();
     };
 

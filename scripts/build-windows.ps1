@@ -23,8 +23,14 @@ $Triplet = "$Arch-windows-static"
 # Always set up MSVC environment via vcvarsall (ensures INCLUDE/LIB are correct,
 # even if cl.exe is on PATH from another source like Strawberry Perl's toolchain)
 $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+# the cmake generator follows the installed visual studio (the arm runner has 2026 only)
+$Generator = "Visual Studio 17 2022"
+# visual studio 2026's vcvarsall points VCPKG_ROOT at its bundled vcpkg: keep ours
+$KeepVcpkgRoot = $env:VCPKG_ROOT
 if (Test-Path $vsWhere) {
     $vsPath = & $vsWhere -latest -products * -requires $VcTools -property installationPath
+    $vsMajor = (& $vsWhere -latest -products * -requires $VcTools -property installationVersion) -replace '\..*$', ''
+    if ($vsMajor -eq "18") { $Generator = "Visual Studio 18 2026" }
     if ($vsPath) {
         $vcvarsall = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
         if (Test-Path $vcvarsall) {
@@ -37,6 +43,7 @@ if (Test-Path $vsWhere) {
         }
     }
 }
+$env:VCPKG_ROOT = $KeepVcpkgRoot # unset again if it was unset: the lookup below then applies
 if (-not (Get-Command cl -ErrorAction SilentlyContinue)) {
     Write-Error "MSVC compiler (cl.exe) not found. Install Visual Studio with C++ workload, or run from a Developer Command Prompt."
     exit 1
@@ -103,10 +110,10 @@ if (-not (Test-Path $icoPath) -and (Test-Path $pngPath)) {
 if (-not (Test-Path "$BuildDir\CMakeCache.txt") -or $Reconfigure) {
     Write-Host "Configuring CMake ($BuildType, $Arch)..."
     cmake -S "$RootDir" -B "$BuildDir" `
-        -G "Visual Studio 17 2022" `
-        -A $CMakePlatform `
-        -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
-        -DVCPKG_TARGET_TRIPLET=$Triplet
+        -G "$Generator" `
+        -A "$CMakePlatform" `
+        "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
+        "-DVCPKG_TARGET_TRIPLET=$Triplet" # quoted: powershell leaves $vars in a bare -D... literal
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     Write-Host "Skipping CMake configure (already configured). Use --reconfigure to force."

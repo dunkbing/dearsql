@@ -1,0 +1,3 @@
+# patches must reach vcpkg byte for byte: windows checkouts would add CRLF, and a blank
+# context line then reads as corrupt
+* -text

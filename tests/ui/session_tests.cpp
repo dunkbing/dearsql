@@ -9,6 +9,7 @@
 #include "ui/tab_manager.hpp"
 #include "utils/app_paths.hpp"
 #include "utils/session_store.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -134,6 +135,52 @@ void RegisterSessionTests(ImGuiTestEngine* engine) {
             ctx->Yield();
         IM_CHECK(restored->getTotalRows() == 2);
 
+        tabs->closeTabsForDatabase(db.get());
+        app.removeDatabase(db);
+        ctx->Yield();
+    };
+
+    // the setting off and on again: a new store, so tabs still open take new keys
+    t = IM_REGISTER_TEST(engine, "Session", "Turning restore off and on keeps tabs apart");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        auto& app = Application::getInstance();
+        auto* tabs = app.getTabManager();
+        const int workspace = app.getCurrentWorkspaceId();
+        DatabaseConnectionInfo info;
+        info.type = DatabaseType::SQLITE;
+        info.name = "SessionToggleDB";
+        info.path = ":memory:";
+        auto db = std::make_shared<FileDatabase>(info);
+        IM_CHECK_SILENT(db->connect().first);
+        db->setConnectionId(4646);
+        app.addDatabase(db);
+
+        tabs->suspendSession();
+        tabs->closeAllTabs();
+        tabs->restoreSession(workspace, false);
+        const auto editor = [&](const char* sql) {
+            auto e = std::dynamic_pointer_cast<SQLEditorTab>(tabs->createSQLEditorTab("", db.get()));
+            e->setQuery(sql);
+        };
+        editor("SELECT 1");
+        editor("SELECT 2");
+        ctx->Yield(2);
+        app.setRestoreTabs(false);
+        app.setRestoreTabs(true);
+        editor("SELECT 3");
+        ctx->Yield(2);
+        tabs->suspendSession();
+
+        std::int64_t active = 0;
+        const auto saved = app.sessionStore()->load(workspace, &active);
+        IM_CHECK_EQ(saved.size(), (size_t)3);
+        std::vector<std::string> drafts;
+        for (const auto& s : saved)
+            drafts.push_back(s.draft.value_or(""));
+        std::ranges::sort(drafts);
+        IM_CHECK(drafts == std::vector<std::string>({"SELECT 1", "SELECT 2", "SELECT 3"}));
+
+        tabs->restoreSession(workspace, false);
         tabs->closeTabsForDatabase(db.get());
         app.removeDatabase(db);
         ctx->Yield();

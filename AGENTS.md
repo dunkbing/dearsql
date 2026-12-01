@@ -10,7 +10,7 @@ The C++20 source of DearSQL, a native SQL client on Dear ImGui (macOS, Windows, 
 
 ## Invariants
 
-- **Database work belongs in libdearsql.** An app backend file growing SQL strings or driver calls is wrong; the app only hosts library calls (`libCall()` around them on loader threads).
+- **Database work belongs in libdearsql.** Work on the user's databases (their connections) goes through the library: an app backend file growing SQL strings or driver calls is wrong; the app only hosts library calls (`libCall()` around them on loader threads). The app's own storage is not database work: `AppState` (`connections.db`) and `SessionStore` (`session.db`) use sqlite3 directly.
 - **The UI thread never blocks on the network or the disk in a way that scales.** Queries, catalog loads, DDL and connects run on `AsyncOperation` workers and are polled with `check()` each frame. The UI thread never destroys a node or connection itself: retired ones go to the reaper.
 - **Tabs hold raw pointers into nodes.** Anything that can destroy a node (refresh, drop, workspace switch, quit) closes or rebinds the tabs on it first. Workers never capture a tab; they hold `keepOwnerAlive(node)` or `keepAlive()`.
 - **Stable ImGui IDs.** Tree nodes, tabs and popups keep the same ID across frames (`###` suffixes); a changing ID collapses nodes and loses state.
@@ -31,7 +31,7 @@ The C++20 source of DearSQL, a native SQL client on Dear ImGui (macOS, Windows, 
 
 Flag as blocking:
 
-- Work on the UI thread that grows with data or waits on I/O (a query, a file read, a connect, an fsync), or new per-frame work that is more than a few integer compares.
+- Work on the UI thread that waits on the network or on the user's data (a query, a connect, reading a user's file, an fsync), or new per-frame work that is more than a few integer compares. Reading the app's own small local stores (settings, `session.db`) once at launch or on a workspace switch is fine.
 - A raw pointer (node, tab, connection) that can outlive its owner, or a worker lambda capturing `this` of a tab or node.
 - SQL or driver calls added to the app instead of libdearsql.
 - Lost user data: a path that closes tabs, drops drafts or deletes rows without the user asking (the session store's `saveTabs` replaces a workspace's list, so saving an empty list on teardown deletes everything).

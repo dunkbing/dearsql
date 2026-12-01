@@ -3,6 +3,7 @@
 #include "application.hpp"
 #include "database/database_node.hpp"
 #include "database/file_database.hpp"
+#include "database/lib_database_node.hpp"
 #include "database/redis.hpp"
 #include "database/s3.hpp"
 #include "imgui.h"
@@ -34,6 +35,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
+#include <utility>
 
 void TabManager::addTab(const std::shared_ptr<Tab>& tab) {
     tabs.push_back(tab);
@@ -1001,13 +1003,21 @@ namespace {
     class RestoredTab final : public Tab {
     public:
         explicit RestoredTab(SavedTab saved)
-            : Tab(saved.name, static_cast<TabType>(saved.kind)), saved_(std::move(saved)) {}
-        // its draft stays in the store untouched until the editor takes it over
+            : Tab(saved.name, static_cast<TabType>(saved.kind)), saved_(std::move(saved)),
+              draft_(std::exchange(saved_.draft, std::nullopt)) {}
         [[nodiscard]] bool hasUnsavedChanges() const override {
-            return saved_.draft.has_value();
+            return draft_.has_value();
         }
+        // metadata only: the draft is copied when its revision moves, not with the tab list
         [[nodiscard]] std::optional<SavedTab> sessionState() const override {
             return saved_;
+        }
+        // one fixed revision: written again only under a new key
+        [[nodiscard]] std::uint64_t draftRevision() const override {
+            return draft_ ? 1 : 0;
+        }
+        [[nodiscard]] std::optional<std::string> draft() const override {
+            return draft_;
         }
         void render() override {
             if (!opened_)
@@ -1019,6 +1029,7 @@ namespace {
         void open();
         std::shared_ptr<Tab> openTableViewer(const nlohmann::json& state);
         SavedTab saved_;
+        std::optional<std::string> draft_;
         std::string status_;
         bool opened_ = false;
     };
@@ -1038,7 +1049,9 @@ namespace {
         if (getType() == TabType::SQL_EDITOR) {
             // no connection needed to show the text: it binds itself once shown
             auto editor = std::make_shared<SQLEditorTab>(getName(), nullptr, saved_.schema);
-            editor->restore(saved_);
+            SavedTab withDraft = saved_;
+            withDraft.draft = draft_;
+            editor->restore(withDraft);
             real = editor;
         } else if (getType() == TabType::CSV_EDITOR) {
             const std::string file = state.value("file", "");
@@ -1073,16 +1086,26 @@ namespace {
             node->startTablesLoadAsync();
         node->checkLoadingStatus();
         const Table* table = node->isTablesLoaded() ? find(node->getTables()) : nullptr;
-        // a view only when it is not a table: views are a second catalog query
+        // views, then materialized views, only when it is not a table: each is a catalog query
         if (!table && node->isTablesLoaded()) {
             if (!node->isViewsLoaded() && !node->isLoadingViews())
                 node->startViewsLoadAsync();
             if (node->isViewsLoaded())
                 table = find(node->getViews());
         }
+        auto* lib = dynamic_cast<LibDatabaseNode*>(node);
+        bool matviewsDone = !lib;
+        if (!table && lib && node->isViewsLoaded()) {
+            if (!lib->materializedViewsLoaded && !lib->isLoadingMaterializedViews())
+                lib->startMaterializedViewsLoadAsync();
+            matviewsDone = lib->materializedViewsLoaded && !lib->isLoadingMaterializedViews();
+            if (lib->materializedViewsLoaded)
+                table = find(lib->materializedViews);
+        }
         if (!table) {
             const bool done = node->isTablesLoaded() && node->isViewsLoaded() &&
-                              !node->isLoadingTables() && !node->isLoadingViews();
+                              !node->isLoadingTables() && !node->isLoadingViews() &&
+                              matviewsDone;
             if (done) {
                 status_ = name + " is no longer in " + node->getFullPath() + ".";
             } else {
@@ -1171,6 +1194,9 @@ void TabManager::restoreSession(const int workspace, const bool openSaved) {
     sessionWorkspace_ = workspace;
     sessionSignature_ = 0;
     draftSeen_.clear();
+    // keys belong to a store: one created again (the setting turned back on) starts at 1
+    for (const auto& tab : tabs)
+        tab->sessionKey = 0;
 
     if (!openSaved)
         return;

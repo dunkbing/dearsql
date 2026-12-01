@@ -4,6 +4,7 @@
 #include "database/database_node.hpp"
 #include "database/file_database.hpp"
 #include "database/lib_database_node.hpp"
+#include "database/mongodb/mongodb_database_node.hpp"
 #include "database/redis.hpp"
 #include "database/s3.hpp"
 #include "imgui.h"
@@ -1063,6 +1064,23 @@ namespace {
             real = std::make_shared<CsvEditorTab>(getName(), file);
         } else if (getType() == TabType::TABLE_VIEWER) {
             real = openTableViewer(state);
+        } else if (getType() == TabType::MONGO_EDITOR || getType() == TabType::REDIS_EDITOR) {
+            // these editors take their connection when built: wait for it, unless it was
+            // deleted, then open unbound so the text is still there
+            const bool redis = getType() == TabType::REDIS_EDITOR;
+            const auto found = resolveSessionNode(saved_, !redis);
+            status_ = found.status;
+            if (redis && (found.connection || found.gone)) {
+                auto editor = std::make_shared<RedisEditorTab>(
+                    getName(), dynamic_cast<RedisDatabase*>(found.connection));
+                editor->setText(draft_.value_or(""));
+                real = editor;
+            } else if (!redis && (found.node || found.gone)) {
+                auto editor = std::make_shared<MongoEditorTab>(
+                    getName(), dynamic_cast<MongoDBDatabaseNode*>(found.node));
+                editor->setText(draft_.value_or(""));
+                real = editor;
+            }
         }
         if (!real)
             return;
@@ -1181,6 +1199,8 @@ std::shared_ptr<Tab> TabManager::makeRestoredTab(const SavedTab& saved) {
     case TabType::SQL_EDITOR:
     case TabType::TABLE_VIEWER:
     case TabType::CSV_EDITOR:
+    case TabType::MONGO_EDITOR:
+    case TabType::REDIS_EDITOR:
         return std::make_shared<RestoredTab>(saved);
     default:
         return nullptr;

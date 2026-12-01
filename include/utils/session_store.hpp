@@ -61,6 +61,7 @@ private:
     void exec(const char* sql);
 
     sqlite3* db_ = nullptr;
+    std::string key_; // seals drafts (aes-256-gcm); empty: drafts are not kept
     std::int64_t nextKey_ = 1;
     bool lastRestoreCrashed_ = false;
 

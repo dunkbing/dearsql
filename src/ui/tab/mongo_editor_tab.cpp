@@ -7,6 +7,7 @@
 #include "imshell/spinner.hpp"
 #include "imshell/splitter.hpp"
 #include "themes.hpp"
+#include "ui/tab/session_node.hpp"
 #include "ui/table_renderer.hpp"
 #include "utils/sentry_utils.hpp"
 #include <algorithm>
@@ -77,7 +78,10 @@ void MongoEditorTab::render() {
                 pendingEditorFocusFrames_--;
             }
             editor_.Render("##Mongo", ImVec2(-1, -1), true);
-            query_ = editor_.GetText();
+            if (std::string text = editor_.GetText(); text != query_) {
+                query_ = std::move(text);
+                ++draftRevision_;
+            }
         }
         ImGui::EndChild();
 
@@ -465,5 +469,22 @@ void MongoEditorTab::formatJSON() {
     if (!formatted.empty()) {
         editor_.SetText(formatted);
         query_ = formatted;
+        ++draftRevision_;
     }
+}
+
+std::optional<SavedTab> MongoEditorTab::sessionState() const {
+    SavedTab t{.kind = static_cast<int>(TabType::MONGO_EDITOR), .name = getName(), .state = "{}"};
+    describeSessionNode(node_, t);
+    return t;
+}
+
+std::optional<std::string> MongoEditorTab::draft() const {
+    return query_.empty() ? std::nullopt : std::optional(query_);
+}
+
+void MongoEditorTab::setText(const std::string& text) {
+    editor_.SetText(text);
+    query_ = text;
+    ++draftRevision_;
 }

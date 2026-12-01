@@ -22,8 +22,17 @@ public:
         return node_;
     }
 
+    // session restore: the text and where it runs
+    [[nodiscard]] std::optional<SavedTab> sessionState() const override;
+    [[nodiscard]] std::uint64_t draftRevision() const override {
+        return draftRevision_;
+    }
+    [[nodiscard]] std::optional<std::string> draft() const override;
+    void setText(const std::string& text);
+
 private:
     std::string query_;
+    std::uint64_t draftRevision_ = 0; // bumped with every text change
     MongoDBDatabaseNode* node_ = nullptr;
     dearsql::TextEditor editor_;
 

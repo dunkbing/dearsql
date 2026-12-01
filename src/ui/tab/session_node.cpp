@@ -12,7 +12,7 @@ void holdSessionConnects(const bool hold) {
     g_hold = hold;
 }
 
-SessionNode resolveSessionNode(const SavedTab& saved) {
+SessionNode resolveSessionNode(const SavedTab& saved, const bool wantNode) {
     SessionNode out;
     if (Application::getInstance().getTabManager()->restoreSettling()) {
         out.waiting = true;
@@ -54,6 +54,9 @@ SessionNode resolveSessionNode(const SavedTab& saved) {
             return out;
         }
     }
+    out.connection = db;
+    if (!wantNode)
+        return out;
     out.node = db->nodeFor(saved.database, saved.schema);
     if (!out.node) {
         out.waiting = true;

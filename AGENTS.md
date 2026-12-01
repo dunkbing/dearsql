@@ -16,7 +16,7 @@ The C++20 source of DearSQL, a native SQL client on Dear ImGui (macOS, Windows, 
 - **Stable ImGui IDs.** Tree nodes, tabs and popups keep the same ID across frames (`###` suffixes); a changing ID collapses nodes and loses state.
 - **Theme, not colours.** Draw with the theme's roles (`getCurrentColors()`) and `Theme::Spacing::*`; menus open through `imshell::BeginMenuPopup` / `BeginContextMenu` / `BeginSelect`.
 - **Session restore** (`utils/session_store.hpp`, `TabManager::syncSession`): `syncSession()` runs every frame, so it may only compare integers (keys and revisions); text is copied only when a tab's `draftRevision()` moved, and every write happens on the store's thread. A tab that should come back implements `sessionState()` with plain data (never a pointer) and calls `touchSession()` whenever that would change. Restoring builds no editor and opens no connection: tabs come back as `RestoredTab` placeholders and open on first show. Closing tabs for a quit or workspace switch goes through `suspendSession()` first, or the session reads as the user closing them.
-- **Credentials** are encrypted at rest; never log, print or store them in plain text, and never commit secrets (`SECRETS`, provisioning profiles, keystores).
+- **Credentials** are encrypted at rest (so is unsaved editor text in `session.db`, which can hold them); never log, print or store them in plain text, and never commit secrets (`SECRETS`, provisioning profiles, keystores).
 - **Mobile**: code that cannot run on iOS/Android (subprocesses, terminal modes, updater) sits behind `DEARSQL_MOBILE`.
 
 ## Conventions

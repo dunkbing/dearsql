@@ -1,0 +1,28 @@
+name: Publish to WinGet
+
+# a release made public (`gh release edit --draft=false`) opens a pull request on
+# microsoft/winget-pkgs with the new version's manifests. needs the WINGET_TOKEN secret: a
+# classic token of the repo owner with public_repo, whose fork of winget-pkgs the pr comes from
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, e.g. v0.8.3
+        required: true
+
+permissions: {}
+
+jobs:
+  winget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: DearSQL.DearSQL
+          installers-regex: 'DearSQL-x64-setup\.exe$'
+          release-tag: ${{ inputs.tag || github.event.release.tag_name }}
+          release-notes-url: https://dearsql.dev/changelog
+          token: ${{ secrets.WINGET_TOKEN }}

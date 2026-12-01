@@ -88,6 +88,10 @@ set(VCPKG_OVERLAY_TRIPLETS
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     # libpq with one ios fix (cmake/ports/libpq/portfile.cmake); desktop uses the stock port
     set(VCPKG_OVERLAY_PORTS "${CMAKE_SOURCE_DIR}/cmake/ports" CACHE STRING "" FORCE)
+elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
+    # libbson and mongo-c-driver with upstream's fix for visual studio 2026's C4047 errors
+    # (mongo-c-driver#2557); drop when the baseline is past 2.5.5
+    set(VCPKG_OVERLAY_PORTS "${CMAKE_SOURCE_DIR}/cmake/ports-windows" CACHE STRING "" FORCE)
 elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     # libunwind (sentry) with upstream's corrected archive hash (vcpkg #55160); drop when the
     # baseline is past it

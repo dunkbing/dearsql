@@ -50,7 +50,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ matrix.arch == 'arm64' && 'build_release_arm64' || 'build_release' }}/vcpkg_installed
-          key: vcpkg-installed-windows-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*') }}-ca6170b7
+          key: vcpkg-installed-windows-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*', 'cmake/ports-windows/**') }}-ca6170b7
           restore-keys: |
             vcpkg-installed-windows-${{ matrix.arch }}-
             ${{ matrix.arch == 'x64' && 'vcpkg-installed-windows-' || 'vcpkg-installed-windows-arm64-' }}

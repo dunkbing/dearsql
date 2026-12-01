@@ -1,0 +1,26 @@
+diff --git a/src/libmongoc/src/mongoc/mongoc-handshake.c b/src/libmongoc/src/mongoc/mongoc-handshake.c
+index ca63439..2012c90 100644
+--- a/src/libmongoc/src/mongoc/mongoc-handshake.c
++++ b/src/libmongoc/src/mongoc/mongoc-handshake.c
+@@ -416,7 +416,7 @@ static void
+ _get_container_info(void)
+ {
+    char *kubernetes_env = _mongoc_getenv("KUBERNETES_SERVICE_HOST");
+-   gMongocHandshake.kubernetes = kubernetes_env;
++   gMongocHandshake.kubernetes = kubernetes_env != NULL;
+ 
+    gMongocHandshake.docker = false;
+ #ifdef _WIN32
+diff --git a/src/libmongoc/src/mongoc/mongoc-oidc-cache.c b/src/libmongoc/src/mongoc/mongoc-oidc-cache.c
+index 88854ef..e10a209 100644
+--- a/src/libmongoc/src/mongoc/mongoc-oidc-cache.c
++++ b/src/libmongoc/src/mongoc/mongoc-oidc-cache.c
+@@ -130,7 +130,7 @@ mongoc_oidc_cache_has_user_callback(const mongoc_oidc_cache_t *cache)
+ {
+    BSON_ASSERT_PARAM(cache);
+ 
+-   return cache->user_callback;
++   return cache->user_callback != NULL;
+ }
+ 
+ void

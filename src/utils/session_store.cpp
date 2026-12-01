@@ -1,7 +1,10 @@
 #include "utils/session_store.hpp"
+#include "utils/crypto.hpp"
+#include "utils/master_secret.hpp"
 
 #include <chrono>
 #include <spdlog/spdlog.h>
+#include <openssl/evp.h>
 #include <sqlite3.h>
 
 namespace {
@@ -62,7 +65,19 @@ SessionStore::SessionStore(const std::filesystem::path& file) {
          "position INTEGER NOT NULL, kind INTEGER NOT NULL, name TEXT NOT NULL, "
          "connection_id INTEGER NOT NULL, database TEXT NOT NULL, schema TEXT NOT NULL, "
          "state TEXT NOT NULL)");
-    exec("CREATE TABLE IF NOT EXISTS drafts (key INTEGER PRIMARY KEY, text TEXT NOT NULL)");
+    // drafts can hold secrets (AUTH, CREATE USER ... PASSWORD): sealed like saved credentials,
+    // with a key from the install's master secret (already read by AppState at launch)
+    if (const auto& secret = MasterSecret::get(); !secret.empty()) {
+        const std::string input = "dearsql/session-drafts/" + secret;
+        unsigned char digest[EVP_MAX_MD_SIZE];
+        unsigned int len = 0;
+        if (EVP_Digest(input.data(), input.size(), digest, &len, EVP_sha256(), nullptr) == 1)
+            key_.assign(reinterpret_cast<char*>(digest), len);
+    }
+    if (key_.empty())
+        spdlog::warn("session: no master secret, unsaved text is not kept");
+    exec("DROP TABLE IF EXISTS drafts"); // plain text, from before drafts were sealed
+    exec("CREATE TABLE IF NOT EXISTS sealed_drafts (key INTEGER PRIMARY KEY, text TEXT NOT NULL)");
     exec("CREATE TABLE IF NOT EXISTS active (workspace INTEGER PRIMARY KEY, key INTEGER)");
     exec("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT)");
 
@@ -99,7 +114,7 @@ std::vector<SavedTab> SessionStore::load(const int workspace, std::int64_t* acti
         return out;
     flush(); // a switch back must see what the switch away just queued
     Stmt q(db_, "SELECT t.key, t.kind, t.name, t.connection_id, t.database, t.schema, t.state, "
-                "d.text, d.key IS NOT NULL FROM tabs t LEFT JOIN drafts d ON d.key = t.key "
+                "d.text, d.key IS NOT NULL FROM tabs t LEFT JOIN sealed_drafts d ON d.key = t.key "
                 "WHERE t.workspace = ? ORDER BY t.position");
     if (!q)
         return out;
@@ -113,8 +128,14 @@ std::vector<SavedTab> SessionStore::load(const int workspace, std::int64_t* acti
         t.database = q.col(4);
         t.schema = q.col(5);
         t.state = q.col(6);
-        if (sqlite3_column_int(q.s, 8))
-            t.draft = q.col(7);
+        if (sqlite3_column_int(q.s, 8) && !key_.empty()) {
+            try {
+                t.draft = CryptoUtils::decrypt(q.col(7), key_);
+            } catch (const std::exception& e) { // sealed with another key (a new install)
+                spdlog::warn("session: unsaved text of '{}' could not be read: {}", t.name,
+                             e.what());
+            }
+        }
         out.push_back(std::move(t));
     }
     if (activeKey) {
@@ -247,16 +268,24 @@ void SessionStore::write(std::map<int, TabList>& tabs,
             act.reset();
         }
         // a closed tab takes its draft with it
-        exec("DELETE FROM drafts WHERE key NOT IN (SELECT key FROM tabs)");
+        exec("DELETE FROM sealed_drafts WHERE key NOT IN (SELECT key FROM tabs)");
     }
     if (!drafts.empty()) {
-        Stmt put(db_, "INSERT OR REPLACE INTO drafts (key, text) VALUES (?, ?)");
-        Stmt drop(db_, "DELETE FROM drafts WHERE key = ?");
+        Stmt put(db_, "INSERT OR REPLACE INTO sealed_drafts (key, text) VALUES (?, ?)");
+        Stmt drop(db_, "DELETE FROM sealed_drafts WHERE key = ?");
         for (const auto& [key, text] : drafts) {
-            const Stmt& s = text ? put : drop;
+            std::string sealed;
+            if (text && !key_.empty()) {
+                try {
+                    sealed = CryptoUtils::encrypt(*text, key_);
+                } catch (const std::exception& e) {
+                    spdlog::warn("session: unsaved text not kept: {}", e.what());
+                }
+            }
+            const Stmt& s = sealed.empty() ? drop : put; // never plain text
             s.num(1, key);
-            if (text)
-                s.text(2, *text);
+            if (!sealed.empty())
+                s.text(2, sealed);
             s.step();
             s.reset();
         }

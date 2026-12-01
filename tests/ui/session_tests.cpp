@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -196,7 +198,7 @@ void RegisterSessionTests(ImGuiTestEngine* engine) {
         auto* tabs = app.getTabManager();
         const int workspace = app.getCurrentWorkspaceId();
         constexpr const char* kMongo = R"({ "collection": "users", "command": "find" })";
-        constexpr const char* kRedis = "GET session:42";
+        constexpr const char* kRedis = "AUTH hunter2-session-secret"; // must not hit disk plain
 
         tabs->suspendSession();
         tabs->closeAllTabs();
@@ -224,6 +226,12 @@ void RegisterSessionTests(ImGuiTestEngine* engine) {
             }
         }
         IM_CHECK_EQ(found, 2);
+        // sealed: neither the database nor its wal holds the text
+        for (const char* f : {"session.db", "session.db-wal"}) {
+            std::ifstream in(AppPaths::dataDir() / f, std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(in)), {});
+            IM_CHECK(bytes.find("hunter2-session-secret") == std::string::npos);
+        }
 
         tabs->closeAllTabs();
         mongo.reset();

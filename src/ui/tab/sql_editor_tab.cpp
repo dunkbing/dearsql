@@ -12,6 +12,7 @@
 #include "imgui.h"
 #include "imshell/button.hpp"
 #include "imshell/components.hpp"
+#include "imshell/frames.hpp"
 #include "imshell/menu.hpp"
 #include "imshell/spinner.hpp"
 #include "imshell/splitter.hpp"
@@ -35,6 +36,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <ranges>
 #include <set>
 #include <spdlog/spdlog.h>
@@ -143,6 +145,8 @@ void SQLEditorTab::render() {
     // Sync editor palette with current app theme
     sqlEditor.SetPalette(
         dearsql::TextEditor::FromTheme(Application::getInstance().getCurrentColors()));
+    if (pendingBind_)
+        bindRestored();
     syncBoundNodePointer();
 
     // until the catalog is complete, then a cheap change check once a second
@@ -184,6 +188,7 @@ void SQLEditorTab::render() {
                 sqlQuery = newText;
                 sqlEditor.ClearErrorMarker(); // its offset is stale now
                 contentModified_ = true;
+                ++draftRevision_;
                 scheduleSyntaxCheck();
             }
         }
@@ -243,7 +248,7 @@ void SQLEditorTab::render() {
 
 void SQLEditorTab::renderConnectionInfo() {
     if (!node_) {
-        ImGui::Text("%s", LABEL_NO_DATABASE);
+        ImGui::Text("%s", restoreStatus_.empty() ? LABEL_NO_DATABASE : restoreStatus_.c_str());
         ImGui::Separator();
         return;
     }
@@ -587,6 +592,7 @@ void SQLEditorTab::switchNode(IDatabaseNode* newNode) {
     node_ = newNode;
     bindNode(node_);
     completionKeywordsSet_ = false;
+    touchSession();
 }
 
 void SQLEditorTab::renderToolbar(const bool narrow) {
@@ -1439,6 +1445,8 @@ void SQLEditorTab::saveScript() {
     out.close();
 
     contentModified_ = false;
+    ++draftRevision_; // saved: the draft goes
+    touchSession();
     persistScriptToAppState();
 
     // sync tab display name
@@ -1681,4 +1689,99 @@ void SQLEditorTab::renderParamPrompt() {
         }
     }
     ImGui::EndPopup();
+}
+
+// ── Session restore ───────────────────────────────────────────────────────────
+
+std::optional<std::string> SQLEditorTab::draft() const {
+    // a script's own text is in its file; an untitled tab has nowhere else
+    if (contentModified_ || (filePath_.empty() && !sqlQuery.empty()))
+        return sqlQuery;
+    return std::nullopt;
+}
+
+std::optional<SavedTab> SQLEditorTab::sessionState() const {
+    SavedTab t;
+    t.kind = static_cast<int>(TabType::SQL_EDITOR);
+    t.name = getName();
+    if (pendingBind_) {
+        t.connectionId = pendingBind_->connectionId;
+        t.database = pendingBind_->database;
+        t.schema = pendingBind_->schema;
+    } else if (node_) {
+        if (auto* owner = node_->ownerDatabase())
+            t.connectionId = owner->getConnectionId();
+        if (auto* parent = node_->parentNode()) {
+            t.database = parent->getName();
+            t.schema = node_->getName();
+        } else {
+            t.database = node_->getName();
+        }
+    }
+    nlohmann::json state = nlohmann::json::object();
+    if (scriptId_ != 0)
+        state["script"] = scriptId_;
+    if (!filePath_.empty())
+        state["file"] = filePath_;
+    t.state = state.dump();
+    return t;
+}
+
+void SQLEditorTab::restore(const SavedTab& saved) {
+    const auto state = nlohmann::json::parse(saved.state, nullptr, false);
+    const std::string file = state.is_object() ? state.value("file", "") : "";
+    if (!file.empty()) {
+        loadFromScript({.id = state.value("script", 0), .name = saved.name, .filePath = file});
+    }
+    if (saved.draft) {
+        const bool differs = *saved.draft != sqlQuery;
+        setQuery(*saved.draft);
+        contentModified_ = differs;
+    }
+    if (saved.connectionId != 0) {
+        pendingBind_ = PendingBind{saved.connectionId, saved.database, saved.schema};
+        restoreStatus_ = "Waiting to connect";
+    }
+}
+
+void SQLEditorTab::bindRestored() {
+    auto& app = Application::getInstance();
+    DatabaseInterface* db = nullptr;
+    for (const auto& d : app.getDatabases()) {
+        if (d && d->getConnectionId() == pendingBind_->connectionId) {
+            db = d.get();
+            break;
+        }
+    }
+    if (!db) { // the connection was deleted: an unbound editor, as a new one
+        pendingBind_.reset();
+        restoreStatus_.clear();
+        touchSession();
+        return;
+    }
+    const std::string& label = db->getConnectionInfo().name;
+    if (!db->isConnected()) {
+        db->checkConnectionStatusAsync(); // also when the sidebar is hidden
+        if (db->isConnecting() || db->isConnected()) {
+            restoreStatus_ = "Connecting to " + label + "...";
+            imshell::requestFrames();
+        } else if (!db->hasAttemptedConnection()) {
+            db->startConnectionAsync();
+            restoreStatus_ = "Connecting to " + label + "...";
+            imshell::requestFrames();
+        } else {
+            // the sidebar's reconnect picks the tab up again
+            restoreStatus_ = "Could not connect to " + label;
+        }
+        return;
+    }
+    if (auto* node = db->nodeFor(pendingBind_->database, pendingBind_->schema)) {
+        pendingBind_.reset();
+        restoreStatus_.clear();
+        switchNode(node);
+        return;
+    }
+    restoreStatus_ = "Opening " +
+                     (pendingBind_->database.empty() ? label : pendingBind_->database) + "...";
+    imshell::requestFrames(); // the listing lands without input
 }

@@ -7,6 +7,7 @@
 #include "ui/db_sidebar.hpp"
 #include "ui/tab_manager.hpp"
 #include "utils/file_dialog.hpp"
+#include "utils/session_store.hpp"
 #include <memory>
 #if (defined(__APPLE__) || defined(_WIN32)) && !defined(DEARSQL_MOBILE)
 #include <GLFW/glfw3.h>
@@ -44,6 +45,14 @@ public:
     [[nodiscard]] AppState* getAppState() const {
         return appState.get();
     }
+    // open tabs and unsaved sql across launches; null when the user turned it off
+    [[nodiscard]] SessionStore* sessionStore() const {
+        return sessionStore_.get();
+    }
+    [[nodiscard]] bool restoreTabs() const {
+        return sessionStore_ != nullptr;
+    }
+    void setRestoreTabs(bool on);
 
     // Theme management
     [[nodiscard]] bool isDarkTheme() const {
@@ -170,6 +179,7 @@ private:
     std::unique_ptr<DatabaseSidebarNew> databaseSidebar;
     std::unique_ptr<FileDialog> fileDialog;
     std::unique_ptr<AppState> appState;
+    std::unique_ptr<SessionStore> sessionStore_;
 
     // Application state
     float fontScale_ = 1.0f;

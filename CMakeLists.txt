@@ -260,6 +260,7 @@ set(APP_SOURCES
     src/utils/mysql_dump_import.cpp
     src/utils/mysql_dump_splitter.cpp
     src/utils/csv_document.cpp
+    src/utils/session_store.cpp
     src/utils/table_exporter.cpp
     src/utils/xlsx.cpp
     src/utils/chart_data.cpp

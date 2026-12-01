@@ -24,6 +24,7 @@ void RegisterCsvEditorTests(ImGuiTestEngine* engine);
 void RegisterTableRendererPerfTests(ImGuiTestEngine* engine);
 void RegisterExcelTests(ImGuiTestEngine* engine);
 void RegisterGridKeyboardSelectTests(ImGuiTestEngine* engine);
+void RegisterSessionTests(ImGuiTestEngine* engine);
 
 int main(int argc, char** argv) {
     bool headless = false;
@@ -86,6 +87,7 @@ int main(int argc, char** argv) {
     RegisterTableRendererPerfTests(engine);
     RegisterExcelTests(engine);
     RegisterGridKeyboardSelectTests(engine);
+    RegisterSessionTests(engine);
     RegisterDocsShots(engine);
 
     // DEARSQL_RECORD=out.mp4: a video of the run. the showcase (big tables) goes first and

@@ -123,6 +123,14 @@ public:
         return {};
     }
 
+    // ui thread: the node for a database (and schema) by name once connected, starting the
+    // listing it needs; nullptr until it is there. restored tabs bind through it
+    virtual IDatabaseNode* nodeFor(const std::string& database, const std::string& schema) {
+        (void)database;
+        (void)schema;
+        return nullptr;
+    }
+
     // Connection status
     [[nodiscard]] virtual bool isConnected() const {
         return connected;

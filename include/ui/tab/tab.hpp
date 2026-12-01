@@ -1,6 +1,8 @@
 #pragma once
 
+#include "utils/saved_tab.hpp"
 #include <cstdint>
+#include <optional>
 #include <string>
 
 enum class TabType {
@@ -35,6 +37,7 @@ public:
     void setName(const std::string& newName) {
         name = newName;
         refreshWindowName();
+        touchSession();
     }
     [[nodiscard]] const std::string& getWindowName() const {
         return windowName_;
@@ -60,7 +63,28 @@ public:
     // Virtual method for rendering tab content
     virtual void render() = 0;
 
+    // restored after a restart (TabManager::syncSession): the key stays with the tab
+    // across launches; sessionState() nullopt keeps the tab out of the session
+    std::int64_t sessionKey = 0;
+    [[nodiscard]] virtual std::optional<SavedTab> sessionState() const {
+        return std::nullopt;
+    }
+    // bumped whenever sessionState() would change, so the manager only rebuilds then
+    [[nodiscard]] std::uint64_t sessionRevision() const {
+        return sessionRevision_;
+    }
+    // unsaved text: nullopt when there is none; the revision bumps with every change
+    [[nodiscard]] virtual std::uint64_t draftRevision() const {
+        return 0;
+    }
+    [[nodiscard]] virtual std::optional<std::string> draft() const {
+        return std::nullopt;
+    }
+
 protected:
+    void touchSession() {
+        ++sessionRevision_;
+    }
     void refreshWindowName();
     void requestClose() {
         open = false;
@@ -72,4 +96,5 @@ private:
     std::string windowName_;
     TabType type;
     bool open = true;
+    std::uint64_t sessionRevision_ = 0;
 };

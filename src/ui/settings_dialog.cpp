@@ -106,6 +106,15 @@ void SettingsDialog::render() {
         app.setFontScale(scale + 0.1f);
     }
 
+    ImGui::SeparatorText("Tabs");
+    if (bool on = app.restoreTabs(); ImGui::Checkbox("Reopen tabs on launch", &on)) {
+        app.setRestoreTabs(on);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Open the tabs you had open last time, with any SQL you had not saved. "
+                          "Connections open when you switch to their tab.");
+    }
+
     // --- Performance ---
     ImGui::SeparatorText("Performance");
     if (bool on = app.showFps(); ImGui::Checkbox("Show frame rate", &on)) {

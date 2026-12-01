@@ -23,11 +23,13 @@
 #include "ui/tab/sqlite_sequence_viewer_tab.hpp"
 #include "ui/tab/table_editor_tab.hpp"
 #include "ui/tab/table_viewer_tab.hpp"
+#include "utils/session_store.hpp"
 #include <algorithm>
 #include <format>
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <spdlog/spdlog.h>
 
 void TabManager::addTab(const std::shared_ptr<Tab>& tab) {
     tabs.push_back(tab);
@@ -984,4 +986,117 @@ void TabManager::renderOpenQuickly() {
         return;
     }
     ImGui::EndPopup();
+}
+
+// ── Session restore ───────────────────────────────────────────────────────────
+
+void TabManager::syncSession() {
+    auto* store = Application::getInstance().sessionStore();
+    if (!store || sessionWorkspace_ < 0)
+        return;
+
+    // order, keys, revisions and the focused tab: a few integers per tab per frame
+    std::uint64_t sig = 1469598103934665603ull;
+    const auto mix = [&](const std::uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+    for (const auto& tab : tabs) {
+        if (tab->sessionKey == 0)
+            tab->sessionKey = store->newKey();
+        mix(static_cast<std::uint64_t>(tab->sessionKey));
+        mix(tab->sessionRevision());
+        if (const auto rev = tab->draftRevision(); rev != 0) {
+            auto& seen = draftSeen_[tab->sessionKey];
+            if (seen != rev) {
+                seen = rev;
+                store->saveDraft(tab->sessionKey, tab->draft());
+            }
+        }
+    }
+    const auto active = findTabById(activeTabId_);
+    const std::int64_t activeKey = active ? active->sessionKey : 0;
+    mix(static_cast<std::uint64_t>(activeKey));
+
+    if (sig != sessionSignature_) {
+        sessionSignature_ = sig;
+        std::vector<SavedTab> list;
+        for (const auto& tab : tabs) {
+            if (auto saved = tab->sessionState()) {
+                saved->key = tab->sessionKey;
+                list.push_back(std::move(*saved));
+            }
+        }
+        store->saveTabs(sessionWorkspace_, std::move(list), activeKey);
+    }
+
+    // a launch that got this far did not crash restoring
+    if (restoreConfirmAt_ && std::chrono::steady_clock::now() > *restoreConfirmAt_) {
+        restoreConfirmAt_.reset();
+        store->restoreSucceeded();
+    }
+}
+
+std::shared_ptr<Tab> TabManager::makeRestoredTab(const SavedTab& saved) {
+    switch (static_cast<TabType>(saved.kind)) {
+    case TabType::SQL_EDITOR: {
+        auto tab = std::make_shared<SQLEditorTab>(saved.name, nullptr, saved.schema);
+        tab->restore(saved);
+        return tab;
+    }
+    default:
+        return nullptr;
+    }
+}
+
+void TabManager::restoreSession(const int workspace, const bool openSaved) {
+    auto* store = Application::getInstance().sessionStore();
+    if (!store)
+        return;
+    sessionWorkspace_ = workspace;
+    sessionSignature_ = 0;
+    draftSeen_.clear();
+
+    if (!openSaved)
+        return;
+    if (store->takeLastRestoreCrashed()) {
+        // the last launch died opening these: start empty rather than crash again
+        spdlog::warn("session: the last restore did not finish; starting without saved tabs");
+        store->restoreSucceeded();
+        return;
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    std::int64_t activeKey = 0;
+    const auto saved = store->load(workspace, &activeKey);
+    if (saved.empty())
+        return;
+    store->beginRestore();
+    std::uint64_t focus = 0;
+    for (const auto& s : saved) {
+        std::shared_ptr<Tab> tab;
+        try {
+            tab = makeRestoredTab(s);
+        } catch (const std::exception& e) {
+            spdlog::warn("session: tab '{}' not restored: {}", s.name, e.what());
+        }
+        if (!tab)
+            continue;
+        tab->sessionKey = s.key;
+        addTab(tab);
+        Application::getInstance().dockTabToCenter(tab->getWindowName());
+        if (s.key == activeKey || focus == 0)
+            focus = tab->getId();
+    }
+    if (focus != 0)
+        requestTabFocus(focus);
+    restoreConfirmAt_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    spdlog::info("session: restored {} of {} tab(s) in {} us", tabs.size(), saved.size(),
+                 std::chrono::duration_cast<std::chrono::microseconds>(
+                     std::chrono::steady_clock::now() - start)
+                     .count());
+}
+
+void TabManager::suspendSession() {
+    syncSession();
+    if (auto* store = Application::getInstance().sessionStore())
+        store->flush();
+    sessionWorkspace_ = -1;
 }

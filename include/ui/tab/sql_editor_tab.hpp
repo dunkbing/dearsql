@@ -38,6 +38,7 @@ public:
     }
     void setQuery(const std::string& query) {
         sqlQuery = query;
+        ++draftRevision_;
         sqlEditor.SetText(query);
         scheduleSyntaxCheck();
     }
@@ -78,6 +79,15 @@ public:
     [[nodiscard]] bool hasUnsavedChanges() const override {
         return contentModified_;
     }
+
+    // session restore (TabManager::syncSession)
+    [[nodiscard]] std::optional<SavedTab> sessionState() const override;
+    [[nodiscard]] std::uint64_t draftRevision() const override {
+        return draftRevision_;
+    }
+    [[nodiscard]] std::optional<std::string> draft() const override;
+    // a saved tab: script and draft now, the connection once the tab shows (never at launch)
+    void restore(const SavedTab& saved);
 
 private:
     struct NodeBinding {
@@ -218,6 +228,16 @@ private:
     std::string filePath_;
     std::string scriptName_;
     bool contentModified_ = false;
+    std::uint64_t draftRevision_ = 0;
+    // a restored tab waits for its connection: bound in render(), while it shows
+    struct PendingBind {
+        int connectionId = 0;
+        std::string database;
+        std::string schema;
+    };
+    std::optional<PendingBind> pendingBind_;
+    std::string restoreStatus_;
+    void bindRestored();
     bool renamingScript_ = false;
     bool renamingFocusNeeded_ = false; // request focus on the first rename frame
     char renameBuffer_[256] = {};

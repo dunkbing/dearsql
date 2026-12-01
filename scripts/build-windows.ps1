@@ -5,16 +5,31 @@ if ($PSScriptRoot -match 'scripts$') {
     $RootDir = Split-Path -Parent $PSScriptRoot
 }
 
+# target: x64 (default) or arm64 (`build-windows.ps1 release arm64`, or DEARSQL_ARCH=arm64)
+$Arch = if ($env:DEARSQL_ARCH) { $env:DEARSQL_ARCH.ToLower() } else { "x64" }
+if ($args -contains "arm64") { $Arch = "arm64" }
+$HostArm = $env:PROCESSOR_ARCHITECTURE -eq "ARM64"
+if ($Arch -eq "arm64") {
+    $VcTools = "Microsoft.VisualStudio.Component.VC.Tools.ARM64"
+    $VcvarsArch = if ($HostArm) { "arm64" } else { "x64_arm64" }
+    $CMakePlatform = "ARM64"
+} else {
+    $VcTools = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+    $VcvarsArch = if ($HostArm) { "arm64_x64" } else { "x64" }
+    $CMakePlatform = "x64"
+}
+$Triplet = "$Arch-windows-static"
+
 # Always set up MSVC environment via vcvarsall (ensures INCLUDE/LIB are correct,
 # even if cl.exe is on PATH from another source like Strawberry Perl's toolchain)
 $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 if (Test-Path $vsWhere) {
-    $vsPath = & $vsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    $vsPath = & $vsWhere -latest -products * -requires $VcTools -property installationPath
     if ($vsPath) {
         $vcvarsall = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
         if (Test-Path $vcvarsall) {
             Write-Host "Loading MSVC environment..."
-            cmd /c "`"$vcvarsall`" x64 && set" | ForEach-Object {
+            cmd /c "`"$vcvarsall`" $VcvarsArch && set" | ForEach-Object {
                 if ($_ -match '^([^=]+)=(.*)$') {
                     [System.Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], "Process")
                 }
@@ -63,6 +78,8 @@ foreach ($arg in $args) {
         "--reconfigure" { $Reconfigure = $true }
     }
 }
+# arm64 builds keep their own tree: vcpkg_installed and the cache are per triplet
+if ($Arch -eq "arm64") { $BuildDir = "${BuildDir}_arm64" }
 if ($env:BUILD_DIR_OVERRIDE) {
     $BuildDir = $env:BUILD_DIR_OVERRIDE
 }
@@ -84,12 +101,12 @@ if (-not (Test-Path $icoPath) -and (Test-Path $pngPath)) {
 
 # Only run cmake configure if build dir doesn't exist or CMakeCache is missing
 if (-not (Test-Path "$BuildDir\CMakeCache.txt") -or $Reconfigure) {
-    Write-Host "Configuring CMake ($BuildType)..."
+    Write-Host "Configuring CMake ($BuildType, $Arch)..."
     cmake -S "$RootDir" -B "$BuildDir" `
         -G "Visual Studio 17 2022" `
-        -A x64 `
+        -A $CMakePlatform `
         -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
-        -DVCPKG_TARGET_TRIPLET=x64-windows-static
+        -DVCPKG_TARGET_TRIPLET=$Triplet
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     Write-Host "Skipping CMake configure (already configured). Use --reconfigure to force."

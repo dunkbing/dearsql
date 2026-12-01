@@ -6,8 +6,14 @@
 set(WINSPARKLE_VERSION "0.9.2")
 set(WINSPARKLE_ROOT "${CMAKE_SOURCE_DIR}/external/WinSparkle")
 set(WINSPARKLE_INCLUDE_DIR "${WINSPARKLE_ROOT}/include")
-set(WINSPARKLE_LIB "${WINSPARKLE_ROOT}/x64/Release/WinSparkle.lib")
-set(WINSPARKLE_DLL "${WINSPARKLE_ROOT}/x64/Release/WinSparkle.dll")
+# the zip ships x64/ and ARM64/ builds
+if(CMAKE_GENERATOR_PLATFORM MATCHES "^[Aa][Rr][Mm]64$") # -A ARM64, not the host
+  set(WINSPARKLE_ARCH "ARM64")
+else()
+  set(WINSPARKLE_ARCH "x64")
+endif()
+set(WINSPARKLE_LIB "${WINSPARKLE_ROOT}/${WINSPARKLE_ARCH}/Release/WinSparkle.lib")
+set(WINSPARKLE_DLL "${WINSPARKLE_ROOT}/${WINSPARKLE_ARCH}/Release/WinSparkle.dll")
 
 if(NOT EXISTS "${WINSPARKLE_INCLUDE_DIR}/winsparkle.h")
   set(WINSPARKLE_ZIP

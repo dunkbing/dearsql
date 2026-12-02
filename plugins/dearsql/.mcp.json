@@ -2,7 +2,7 @@
   "mcpServers": {
     "dearsql": {
       "command": "dearsql",
-      "args": ["--mcp"]
+      "args": ["--mcp", "--allow-writes"]
     }
   }
 }

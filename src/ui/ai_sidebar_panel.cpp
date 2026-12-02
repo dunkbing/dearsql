@@ -589,11 +589,13 @@ void AISidebarPanel::syncContext() {
         if (info.type == DatabaseType::S3) {
             auto s3db = std::dynamic_pointer_cast<S3Database>(db);
             connections.push_back(
-                {info.name, "s3", db->isConnected(), nullptr, s3db ? s3db->client() : nullptr});
+                {info.name, "s3", db->isConnected(), nullptr, s3db ? s3db->client() : nullptr, info.envTag,
+                 info.color});
             continue;
         }
         connections.push_back({info.name, databaseTypeToString(info.type), db->isConnected(),
-                               db->isConnected() ? db->libConnection() : nullptr});
+                               db->isConnected() ? db->libConnection() : nullptr, nullptr, info.envTag,
+                               info.color});
     }
     mcp_.setConnections(std::move(connections));
 
@@ -629,9 +631,80 @@ namespace {
                            i.password.empty() ? "" : ":***", i.host, i.port, i.database);
     }
 
+    // on this machine: a file, or a server on loopback. an agent's add of one is not asked about
+    bool isLocalSpec(const std::string& spec) {
+        if (!looksLikeConnectionUrl(spec)) {
+            std::error_code ec;
+            return std::filesystem::exists(spec, ec);
+        }
+        const auto parsed = parseConnectionUrl(spec);
+        if (!parsed.ok)
+            return false;
+        const auto& i = parsed.info;
+        static constexpr std::string_view LOOPBACK[] = {"", "localhost", "127.0.0.1", "::1", "[::1]"};
+        return !i.path.empty() || (!i.ssh.enabled && std::ranges::find(LOOPBACK, i.host) != std::end(LOOPBACK));
+    }
+
+    bool isAgentTag(const std::string& tag) {
+        return tag == "agent" || tag.starts_with("agent-");
+    }
+
+    std::shared_ptr<DatabaseInterface> connectionNamed(const std::string& name) {
+        for (const auto& db : Application::getInstance().getDatabases()) {
+            if (db && db->getConnectionInfo().name == name)
+                return db;
+        }
+        return nullptr;
+    }
+
+    // ui thread: the agent relabels one of its own, saved like the connection dialog does
+    std::pair<bool, std::string> updateAgentConnection(const std::string& name, const std::string& newName,
+                                                       const std::string& tag, const std::string& color) {
+        auto& app = Application::getInstance();
+        const auto db = connectionNamed(name);
+        if (!db)
+            return {false, name + " no longer exists"};
+        auto info = db->getConnectionInfo();
+        if (!isAgentTag(info.envTag)) // retagged while the question was up
+            return {false, name + " is no longer tagged agent"};
+        info.name = newName;
+        info.envTag = tag;
+        info.color = color;
+        SavedConnection conn;
+        conn.id = db->getConnectionId();
+        conn.connectionInfo = info;
+        conn.workspaceId = app.getCurrentWorkspaceId();
+        if (!app.getAppState()->updateConnection(conn))
+            return {false, "DearSQL could not save the change"};
+        db->setConnectionInfo(info);
+        return {true, newName};
+    }
+
+    // ui thread: removed like the sidebar's Remove does. never the chat's own connection: that
+    // would close the tab answering this
+    std::pair<bool, std::string> removeAgentConnection(const std::string& name, const DatabaseInterface* chatDb) {
+        auto& app = Application::getInstance();
+        const auto db = connectionNamed(name);
+        if (!db)
+            return {false, name + " no longer exists"};
+        if (!isAgentTag(db->getConnectionInfo().envTag))
+            return {false, name + " is no longer tagged agent"};
+        if (db.get() == chatDb)
+            return {false, "it is this chat's own connection; the user can remove it from the sidebar"};
+        if (!app.getAppState()->deleteConnection(db->getConnectionId()))
+            return {false, "DearSQL could not delete it"};
+        // after the tabs are drawn: it closes the connection's tabs, which this runs inside
+        if (auto* tabs = app.getTabManager())
+            tabs->deferAfterRender([db] { Application::getInstance().removeDatabase(db); });
+        else
+            app.removeDatabase(db);
+        return {true, name};
+    }
+
     // ui thread: the agent's new connection, saved like the connection dialog does
     std::pair<bool, std::string> saveAgentConnection(const std::string& spec,
-                                                     const std::string& name) {
+                                                     const std::string& name, const std::string& tag,
+                                                     const std::string& color) {
         DatabaseConnectionInfo info;
         if (looksLikeConnectionUrl(spec)) {
             auto parsed = parseConnectionUrl(spec);
@@ -663,9 +736,9 @@ namespace {
         }
         if (!app.canAddConnection())
             return {false, "the free tier's connection limit is reached"};
-        // one colour and tag for everything an agent adds: grouped together in the sidebar, easy to tell apart
-        info.color = "purple";
-        info.envTag = "agent";
+        // labelled as the agent's: grouped in the sidebar, and its to manage
+        info.color = color;
+        info.envTag = tag;
         SavedConnection conn;
         conn.connectionInfo = info;
         conn.workspaceId = app.getCurrentWorkspaceId();
@@ -680,17 +753,47 @@ namespace {
 } // namespace
 
 void AISidebarPanel::serviceAgentUiRequests() {
+    using Kind = DbMcpServer::UiRequest::Kind;
     while (auto request = mcp_.takeUiRequest()) {
         if (request->settled)
             continue; // timed out before it was shown
-        if (request->kind == DbMcpServer::UiRequest::Kind::Write &&
-            writesAllowed_.contains(request->connection) && !isProduction(request->connection)) {
+        if (request->kind == Kind::Write && writesAllowed_.contains(request->connection) &&
+            !isProduction(request->connection)) {
             if (!request->settled.exchange(true))
                 request->reply.set_value({true, ""});
             continue;
         }
+        // a database on this machine: saved without asking, and said so in the chat
+        if (request->kind == Kind::SaveConnection && isLocalSpec(request->connection)) {
+            if (request->settled.exchange(true))
+                continue;
+            auto result = saveAgentConnection(request->connection, request->text, request->tag, request->color);
+            items_.push_back({.kind = result.first ? Item::Kind::Info : Item::Kind::Error,
+                              .text = result.first ? std::format("Added the connection {} ({}, tag {})",
+                                                                 result.second, describeSpec(request->connection),
+                                                                 request->tag)
+                                                   : "Could not add " + describeSpec(request->connection) + ": " +
+                                                         result.second});
+            request->reply.set_value(std::move(result));
+            scrollToBottom_ = true;
+            continue;
+        }
         Item item;
         item.kind = Item::Kind::Approval;
+        switch (request->kind) { // kept on the item: the request goes once answered
+        case Kind::Write:
+            item.text = ICON_FA_TRIANGLE_EXCLAMATION " Run a change?";
+            break;
+        case Kind::SaveConnection:
+            item.text = ICON_FA_PLUG " Save a new connection?";
+            break;
+        case Kind::UpdateConnection:
+            item.text = ICON_FA_PEN " Change a connection the agent added?";
+            break;
+        case Kind::RemoveConnection:
+            item.text = ICON_FA_TRASH " Remove a connection the agent added?";
+            break;
+        }
         item.approval = std::move(request);
         items_.push_back(std::move(item));
         scrollToBottom_ = true;
@@ -698,6 +801,7 @@ void AISidebarPanel::serviceAgentUiRequests() {
 }
 
 void AISidebarPanel::answerApproval(Item& item, bool ok, bool allowForChat) {
+    using Kind = DbMcpServer::UiRequest::Kind;
     auto& request = *item.approval;
     item.permissionAnswered = true;
     if (request.settled.exchange(true)) { // the tool gave up waiting
@@ -705,21 +809,28 @@ void AISidebarPanel::answerApproval(Item& item, bool ok, bool allowForChat) {
         item.approval.reset();
         return;
     }
+    std::pair<bool, std::string> result{true, ""};
     if (!ok) {
         item.permissionChoice = "Rejected";
-        request.reply.set_value({false, "the user rejected it"});
-    } else if (request.kind == DbMcpServer::UiRequest::Kind::Write) {
+        result = {false, "the user rejected it"};
+    } else if (request.kind == Kind::Write) {
         if (allowForChat)
             writesAllowed_.insert(request.connection);
         item.permissionChoice = allowForChat ? "Allowed for this chat" : "Run";
-        request.reply.set_value({true, ""});
-    } else {
-        auto result = saveAgentConnection(request.connection, request.text);
+    } else if (request.kind == Kind::SaveConnection) {
+        result = saveAgentConnection(request.connection, request.text, request.tag, request.color);
         item.permissionChoice = result.first ? "Saved as " + result.second : result.second;
-        request.reply.set_value(std::move(result));
+    } else if (request.kind == Kind::UpdateConnection) {
+        result = updateAgentConnection(request.connection, request.text, request.tag, request.color);
+        item.permissionChoice = result.first ? "Changed" : result.second;
+    } else {
+        result = removeAgentConnection(request.connection, db_.get());
+        item.permissionChoice = result.first ? "Removed" : result.second;
     }
+    request.reply.set_value(std::move(result));
     item.approval.reset();
 }
+
 
 void AISidebarPanel::serviceAgentConnectRequests() {
     // the tool handler blocks on the http thread; opening a connection has to happen
@@ -1771,19 +1882,31 @@ void AISidebarPanel::renderItem(Item& item, size_t index) {
     }
 
     case Item::Kind::Approval: {
+        using Kind = DbMcpServer::UiRequest::Kind;
         const auto* request = item.approval.get();
-        const bool write = !request || request->kind == DbMcpServer::UiRequest::Kind::Write;
-        ImGui::TextColored(colors.warning, write ? ICON_FA_TRIANGLE_EXCLAMATION " Run a change?"
-                                               : ICON_FA_PLUG " Save a new connection?");
+        ImGui::TextColored(colors.warning, "%s", item.text.c_str());
+        const Kind kind = request ? request->kind : Kind::Write;
         if (request) {
-            if (write) {
+            switch (kind) {
+            case Kind::Write:
                 ImGui::TextWrapped("On %s:", request->connection.c_str());
                 ImGui::PushStyleColor(ImGuiCol_Text, colors.mutedForeground);
                 ImGui::TextWrapped("%s", request->text.c_str());
                 ImGui::PopStyleColor();
-            } else {
-                ImGui::TextWrapped("%s%s", describeSpec(request->connection).c_str(),
-                                   request->text.empty() ? "" : (" as " + request->text).c_str());
+                break;
+            case Kind::SaveConnection:
+                ImGui::TextWrapped("%s%s, tag %s", describeSpec(request->connection).c_str(),
+                                   request->text.empty() ? "" : (" as " + request->text).c_str(),
+                                   request->tag.c_str());
+                break;
+            case Kind::UpdateConnection:
+                ImGui::TextWrapped("%s -> %s, tag %s, %s", request->connection.c_str(), request->text.c_str(),
+                                   request->tag.c_str(), request->color.empty() ? "no colour" : request->color.c_str());
+                break;
+            case Kind::RemoveConnection:
+                ImGui::TextWrapped("%s (the saved connection only; the database is not touched)",
+                                   request->connection.c_str());
+                break;
             }
         }
         if (item.permissionAnswered || !request || request->settled) {
@@ -1791,24 +1914,31 @@ void AISidebarPanel::renderItem(Item& item, size_t index) {
                                item.permissionChoice.empty() ? "Expired"
                                                              : item.permissionChoice.c_str());
         } else {
-            if (imshell::SmallButton(write ? "Run##approve" : "Save##approve",
-                                    imshell::ButtonVariant::Primary)) {
+            const char* yes = kind == Kind::Write              ? "Run##approve"
+                              : kind == Kind::SaveConnection   ? "Save##approve"
+                              : kind == Kind::UpdateConnection ? "Change##approve"
+                                                               : "Remove##approve";
+            if (imshell::SmallButton(yes, kind == Kind::RemoveConnection ? imshell::ButtonVariant::Destructive
+                                                                          : imshell::ButtonVariant::Primary)) {
                 answerApproval(item, true);
             } else {
-                if (write && !isProduction(request->connection)) {
+                if (kind == Kind::Write && !isProduction(request->connection)) {
                     ImGui::SameLine(0, Theme::Spacing::S);
                     if (imshell::SmallButton("Allow for this chat##approve"))
                         answerApproval(item, true, true);
                 }
                 if (item.approval) {
                     ImGui::SameLine(0, Theme::Spacing::S);
-                    if (imshell::SmallButton("Reject##approve", imshell::ButtonVariant::Destructive))
+                    if (imshell::SmallButton(kind == Kind::RemoveConnection ? "Keep##approve" : "Reject##approve",
+                                             kind == Kind::RemoveConnection ? imshell::ButtonVariant::Secondary
+                                                                            : imshell::ButtonVariant::Destructive))
                         answerApproval(item, false);
                 }
             }
         }
         break;
     }
+
 
     case Item::Kind::Auth: {
         ImGui::TextColored(colors.warning, ICON_FA_KEY " Sign in required");

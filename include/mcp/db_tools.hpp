@@ -23,6 +23,8 @@ namespace mcp {
         std::string name;
         std::string type; // "postgresql", "sqlite", ...
         bool open = false;
+        std::string tag;   // the user's label; "agent", "agent-..." marks one an agent added
+        std::string color; // palette key, empty for none
     };
 
     // whoever owns the connections: the GUI or the cli
@@ -70,7 +72,18 @@ namespace mcp {
         virtual bool canSaveConnections() {
             return false;
         }
+        // the agent's own (tag "agent..."): rename, relabel or remove, after the user agrees.
+        // "" when done, else why not
+        virtual std::string updateConnection(const std::string& name, const std::string& newName,
+                                             const std::string& tag, const std::string& color) {
+            return "not supported";
+        }
+        virtual std::string removeConnection(const std::string& name) {
+            return "not supported";
+        }
+        // tag and color label it (an agent tag, a palette key)
         virtual std::string saveConnection(const std::string& spec, const std::string& name,
+                                           const std::string& tag, const std::string& color,
                                            std::string& error) {
             error = "not supported";
             return "";
@@ -128,6 +141,9 @@ namespace mcp {
         std::string findConnection(const std::string& name);
         std::string connect(const nlohmann::json& args);
         std::string addConnection(const nlohmann::json& args);
+        std::string updateConnection(const nlohmann::json& args);
+        std::string removeConnection(const nlohmann::json& args);
+        ConnectionEntry agentsConnection(const std::string& name); // throws unless the agent added it
         std::string searchSchema(const nlohmann::json& args);
         std::string listTables(const nlohmann::json& args);
         std::string where(const Target& target) const;

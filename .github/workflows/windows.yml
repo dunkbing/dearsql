@@ -64,6 +64,22 @@ jobs:
       - name: Build and package
         run: .\scripts\build-installer.ps1
 
+      # the exe is for the right cpu, and it starts: windows loads WinSparkle.dll next to it
+      # first, so an x64 dll in an arm64 build fails here
+      - name: Smoke test
+        run: |
+          $dir = if ("${{ matrix.arch }}" -eq "arm64") { "build_release_arm64" } else { "build_release" }
+          $exe = "$dir\Release\dearsql.exe"
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+          $want = if ("${{ matrix.arch }}" -eq "arm64") { 0xAA64 } else { 0x8664 }
+          if ($machine -ne $want) { Write-Error ("dearsql.exe is for machine 0x{0:X}, not 0x{1:X}" -f $machine, $want); exit 1 }
+          $out = "$env:RUNNER_TEMP\version.txt"
+          $p = Start-Process -FilePath $exe -ArgumentList "--version" -Wait -NoNewWindow -PassThru -RedirectStandardOutput $out
+          $version = (Get-Content $out -Raw).Trim()
+          Write-Host "dearsql --version: '$version' (exit $($p.ExitCode))"
+          if ($p.ExitCode -ne 0 -or $version -notmatch '\d+\.\d+\.\d+') { exit 1 }
+
       - name: Set env vars
         run: |
           $version = "$env:GITHUB_REF_NAME" -replace '^v',''

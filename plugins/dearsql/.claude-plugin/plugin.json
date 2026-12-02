@@ -1,7 +1,7 @@
 {
   "name": "dearsql",
-  "version": "1.0.0",
-  "description": "Your DearSQL connections as agent tools: schema search, read-only queries, query plans with index warnings, index review, S3 storage",
+  "version": "1.0.1",
+  "description": "Your DearSQL connections as agent tools: schema search, read-only queries, writes you approve one by one, query plans with index warnings, index review, S3 storage",
   "author": { "name": "dunkbing" },
   "homepage": "https://dearsql.dev/docs/ai-database-tools",
   "repository": "https://github.com/dunkbing/dearsql",

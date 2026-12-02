@@ -2,6 +2,12 @@ name: Build Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      arch:
+        description: Architecture to build
+        type: choice
+        options: [both, x64, arm64]
+        default: both
   push:
     tags:
       - "v*"
@@ -11,7 +17,19 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        # a manual run can build one architecture
+        arch: ${{ fromJSON(inputs.arch && inputs.arch != 'both' && format('["{0}"]', inputs.arch) || '["x64", "arm64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DEARSQL_ARCH: ${{ matrix.arch }}
+      # the arm image ships cmake 4, which refuses vendored projects' old minimums
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
 
     steps:
       - name: Checkout
@@ -31,10 +49,11 @@ jobs:
       - name: Cache vcpkg installed packages
         uses: actions/cache@v4
         with:
-          path: build_release/vcpkg_installed
-          key: vcpkg-installed-windows-${{ hashFiles('vcpkg.json', 'cmake/triplets/*') }}-ca6170b7
+          path: ${{ matrix.arch == 'arm64' && 'build_release_arm64' || 'build_release' }}/vcpkg_installed
+          key: vcpkg-installed-windows-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*', 'cmake/ports-windows/**') }}-ca6170b7
           restore-keys: |
-            vcpkg-installed-windows-
+            vcpkg-installed-windows-${{ matrix.arch }}-
+            ${{ matrix.arch == 'x64' && 'vcpkg-installed-windows-' || 'vcpkg-installed-windows-arm64-' }}
 
       - name: Inject secrets into APP_METADATA
         run: |
@@ -45,24 +64,41 @@ jobs:
       - name: Build and package
         run: .\scripts\build-installer.ps1
 
+      # the exe is for the right cpu, and it starts: windows loads WinSparkle.dll next to it
+      # first, so an x64 dll in an arm64 build fails here
+      - name: Smoke test
+        run: |
+          $dir = if ("${{ matrix.arch }}" -eq "arm64") { "build_release_arm64" } else { "build_release" }
+          $exe = "$dir\Release\dearsql.exe"
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+          $want = if ("${{ matrix.arch }}" -eq "arm64") { 0xAA64 } else { 0x8664 }
+          if ($machine -ne $want) { Write-Error ("dearsql.exe is for machine 0x{0:X}, not 0x{1:X}" -f $machine, $want); exit 1 }
+          $out = "$env:RUNNER_TEMP\version.txt"
+          $p = Start-Process -FilePath $exe -ArgumentList "--version" -Wait -NoNewWindow -PassThru -RedirectStandardOutput $out
+          $version = (Get-Content $out -Raw).Trim()
+          Write-Host "dearsql --version: '$version' (exit $($p.ExitCode))"
+          if ($p.ExitCode -ne 0 -or $version -notmatch '\d+\.\d+\.\d+') { exit 1 }
+
       - name: Set env vars
         run: |
           $version = "$env:GITHUB_REF_NAME" -replace '^v',''
           $appName = ((Select-String -Path APP_METADATA -Pattern '^APP_NAME=').Line -split '=', 2)[1]
+          $dir = if ("${{ matrix.arch }}" -eq "arm64") { "build_release_arm64" } else { "build_release" }
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "INSTALLER_NAME=$appName-x64-setup.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "INSTALLER_PATH=$dir/$appName-${{ matrix.arch }}-setup.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dearsql-windows-installer
-          path: build_release/${{ env.INSTALLER_NAME }}
+          name: dearsql-windows-${{ matrix.arch }}-installer
+          path: ${{ env.INSTALLER_PATH }}
 
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: build_release/${{ env.INSTALLER_NAME }}
+          files: ${{ env.INSTALLER_PATH }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

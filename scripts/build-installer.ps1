@@ -23,15 +23,19 @@ if (-not $AppVersion) {
     exit 1
 }
 
-Write-Host "=== Building $AppName $AppVersion installer ==="
+# x64 (default) or arm64: `build-installer.ps1 arm64`, or DEARSQL_ARCH=arm64
+$Arch = if ($env:DEARSQL_ARCH) { $env:DEARSQL_ARCH.ToLower() } else { "x64" }
+if ($args -contains "arm64") { $Arch = "arm64" }
+
+Write-Host "=== Building $AppName $AppVersion installer ($Arch) ==="
 
 # Step 1: Build release
 Write-Host "`n--- Step 1: Building release ---"
-& "$RootDir\scripts\build-windows.ps1" release --reconfigure
+& "$RootDir\scripts\build-windows.ps1" release $Arch --reconfigure
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Find the release exe
-$BuildDir = "$RootDir\build_release"
+$BuildDir = if ($Arch -eq "arm64") { "$RootDir\build_release_arm64" } else { "$RootDir\build_release" }
 $ExePath = "$BuildDir\Release\dearsql.exe"
 if (-not (Test-Path $ExePath)) {
     Write-Error "Release exe not found at $ExePath"
@@ -47,7 +51,7 @@ New-Item -ItemType Directory -Path "$StageDir\tools" | Out-Null
 Copy-Item $ExePath "$StageDir\dearsql.exe"
 
 # WinSparkle.dll (auto-updates) and the staged-update helper are required
-$WinSparkleDll = "$RootDir\external\WinSparkle\x64\Release\WinSparkle.dll"
+$WinSparkleDll = "$RootDir\external\WinSparkle\$(if ($Arch -eq 'arm64') { 'ARM64' } else { 'x64' })\Release\WinSparkle.dll"
 $Helper = "$BuildDir\Release\tools\imshell-update.exe"
 foreach ($f in @($WinSparkleDll, $Helper)) {
     if (-not (Test-Path $f)) {
@@ -71,14 +75,14 @@ if (-not $Iscc) {
     exit 1
 }
 
-& $Iscc /Q "/DAppVersion=$AppVersion" "/DStageDir=$StageDir" "/DSourceDir=$RootDir" "/O$BuildDir" `
+& $Iscc /Q "/DAppVersion=$AppVersion" "/DArch=$Arch" "/DStageDir=$StageDir" "/DSourceDir=$RootDir" "/O$BuildDir" `
     "$RootDir\packaging\windows\DearSQL.iss"
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Inno Setup build failed"
     exit $LASTEXITCODE
 }
 
-$Output = "$BuildDir\${AppName}-x64-setup.exe"
+$Output = "$BuildDir\${AppName}-$Arch-setup.exe"
 $Size = ((Get-Item $Output).Length / 1MB).ToString("F1")
 Write-Host "`n=== Installer built successfully ==="
 Write-Host "Output: $Output ($Size MB)"

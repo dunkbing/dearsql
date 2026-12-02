@@ -1,8 +1,13 @@
 ; the windows installer (inno setup 6), built by scripts/build-installer.ps1:
-;   iscc /DAppVersion=<x.y.z> /DStageDir=<exe, dll, tools\> /DSourceDir=<repo> /O<out> DearSQL.iss
+;   iscc /DAppVersion=<x.y.z> /DArch=<x64|arm64> /DStageDir=<exe, dll, tools\> /DSourceDir=<repo> /O<out> DearSQL.iss
+; both architectures share the AppId: one replaces the other in the same folder
 ; per user, no admin. run by an update with /verysilent /update=true it stages the new version
 ; in {app}\install, and imshell-update.exe swaps it in once the app exits (imshell docs/auto-update.md).
 ; it replaces the msi earlier versions shipped: that one is removed first, keeping its folder
+
+#ifndef Arch
+  #define Arch "x64"
+#endif
 
 [Setup]
 AppId={{CADA3B17-5B67-4858-8C4D-A77B24D25FAB}
@@ -16,9 +21,14 @@ DefaultDirName={code:DefaultDir}
 UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputBaseFilename=DearSQL-x64-setup
+#endif
+OutputBaseFilename=DearSQL-{#Arch}-setup
 SetupIconFile={#SourceDir}\assets\appicon.ico
 UninstallDisplayIcon={app}\dearsql.exe
 LicenseFile={#SourceDir}\packaging\windows\License.rtf

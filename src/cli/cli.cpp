@@ -199,12 +199,17 @@ or let it run commands:
         std::cout << "upgrading dearsql " << APP_VERSION << " to " << latest << "\n" << std::flush;
 #ifdef _WIN32
         const char* temp = std::getenv("TEMP");
-        const std::string setup = std::string(temp ? temp : ".") + "\\DearSQL-x64-setup.exe";
+#if defined(_M_ARM64)
+        constexpr const char* kSetup = "DearSQL-arm64-setup.exe";
+#else
+        constexpr const char* kSetup = "DearSQL-x64-setup.exe";
+#endif
+        const std::string setup = std::string(temp ? temp : ".") + "\\" + kSetup;
         {
             std::ofstream out(setup, std::ios::binary);
             error = httpGet(
                 "github.com",
-                std::format("/dunkbing/dearsql/releases/download/v{}/DearSQL-x64-setup.exe", latest),
+                std::format("/dunkbing/dearsql/releases/download/v{}/{}", latest, kSetup),
                 [&](const char* d, size_t n) { out.write(d, std::streamsize(n)); });
             if (error.empty() && !out)
                 error = "could not write " + setup;

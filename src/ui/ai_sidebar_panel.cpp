@@ -663,6 +663,9 @@ namespace {
         }
         if (!app.canAddConnection())
             return {false, "the free tier's connection limit is reached"};
+        // one colour and tag for everything an agent adds: grouped together in the sidebar, easy to tell apart
+        info.color = "purple";
+        info.envTag = "agent";
         SavedConnection conn;
         conn.connectionInfo = info;
         conn.workspaceId = app.getCurrentWorkspaceId();

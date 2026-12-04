@@ -52,6 +52,8 @@ namespace SqlGuard {
         auto checkStatement = [&](std::string_view stmt) {
             bool first = true;
             bool isPragma = false;
+            // plain EXPLAIN only plans the statement, a write included; ANALYZE runs it
+            bool isExplain = false;
             for (size_t i = 0; i < stmt.size();) {
                 // `PRAGMA x = y` writes; `PRAGMA table_info(t)` only reads. the
                 // assignment form is the only difference
@@ -73,8 +75,9 @@ namespace SqlGuard {
                         return false;
                     }
                     isPragma = (word == "pragma");
+                    isExplain = (word == "explain");
                     first = false;
-                } else if (denied(word)) {
+                } else if (isExplain ? (word == "analyze" || word == "analyse") : denied(word)) {
                     return false;
                 }
             }

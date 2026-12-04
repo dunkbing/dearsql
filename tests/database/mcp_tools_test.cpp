@@ -133,6 +133,14 @@ TEST_F(McpToolsTest, QueryRejectsWritesAndSuggestsNames) {
     EXPECT_TRUE(err);
     EXPECT_NE(write.find("Rejected"), std::string::npos);
 
+    // #134: a plain EXPLAIN of a write returns the plan and changes nothing; ANALYZE stays out
+    auto [plan, explainErr] = call("run_query", {{"sql", "EXPLAIN QUERY PLAN DELETE FROM users"}});
+    EXPECT_FALSE(explainErr) << plan;
+    auto [analyzed, analyzeErr] = call("run_query", {{"sql", "EXPLAIN ANALYZE DELETE FROM users"}});
+    EXPECT_TRUE(analyzeErr);
+    auto [left, countErr] = call("run_query", {{"sql", "SELECT count(*) AS n FROM users"}});
+    EXPECT_NE(left.find("120"), std::string::npos) << left; // all 120 still there
+
     auto [typo, err2] = call("run_query", {{"query", "SELECT * FROM user"}});
     EXPECT_TRUE(err2);
     EXPECT_NE(typo.find("Did you mean: users"), std::string::npos) << typo;

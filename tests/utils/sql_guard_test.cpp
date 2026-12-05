@@ -64,3 +64,15 @@ TEST(SqlGuardTest, PragmaReadsAllowedAssignmentsRejected) {
     EXPECT_FALSE(SqlGuard::isReadOnly("pragma journal_mode=WAL"));
     EXPECT_FALSE(SqlGuard::isReadOnly("SELECT 1; PRAGMA user_version = 2"));
 }
+
+// #134: plain EXPLAIN plans a write without running it; ANALYZE runs it
+TEST(SqlGuardTest, ExplainOfAWriteOnlyPlansIt) {
+    EXPECT_TRUE(SqlGuard::isReadOnly("EXPLAIN UPDATE t SET x = 1 WHERE false"));
+    EXPECT_TRUE(SqlGuard::isReadOnly("explain delete from users where id = 1"));
+    EXPECT_TRUE(SqlGuard::isReadOnly("EXPLAIN QUERY PLAN INSERT INTO t VALUES (1)"));
+    EXPECT_TRUE(SqlGuard::isReadOnly("EXPLAIN (COSTS false) UPDATE t SET x = 1"));
+    EXPECT_FALSE(SqlGuard::isReadOnly("EXPLAIN ANALYZE UPDATE t SET x = 1"));
+    EXPECT_FALSE(SqlGuard::isReadOnly("EXPLAIN (FORMAT JSON, ANALYSE) UPDATE t SET x = 1"));
+    // the next statement is checked on its own
+    EXPECT_FALSE(SqlGuard::isReadOnly("EXPLAIN UPDATE t SET x = 1; DELETE FROM t"));
+}

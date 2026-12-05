@@ -182,7 +182,6 @@ private:
     bool valuePanelBufferDirty = false;
     int lastSyncedRow = -1;
     int lastSyncedCol = -1;
-    std::string metadataFilter;
     // DDL tab: read once on first show, again on Refresh
     AsyncOperation<std::pair<bool, std::string>> ddlOp_;
     dearsql::TextEditor ddlEditor_;

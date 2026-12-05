@@ -56,6 +56,14 @@ DearSQL gives an agent your saved connections (credentials stay encrypted in Dea
 | `execute_sql` | a change, approved by you first (`--allow-writes` over MCP) |
 | `list_objects`, `read_object`, ... | S3 buckets and files |
 
+**The quick way**: paste this into your agent (Claude Code, Codex, Gemini CLI, Cursor, ...). It installs DearSQL if needed and registers the tools with itself, following [a guide written for agents](https://dearsql.dev/agent-setup.md):
+
+```
+Set up DearSQL for me by following https://dearsql.dev/agent-setup.md
+```
+
+Or by hand:
+
 The `dearsql` command has to be on your PATH: **Settings → Command Line → Install 'dearsql' Command** in the app, or the install script below.
 
 **Claude Code**: the plugin registers the MCP server and adds a skill that teaches the workflow (search before writing SQL, explain before suggesting an index, approve every write):

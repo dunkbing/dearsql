@@ -1534,8 +1534,13 @@ void TableViewerTab::renderValueTab() {
     // Multiline text editor for the cell value
     const float availH = ImGui::GetContentRegionAvail().y -
                          (valuePanelBufferDirty ? ImGui::GetFrameHeightWithSpacing() + 4.0f : 0.0f);
-    if (ImGui::InputTextMultiline("##value_panel_edit", valuePanelBuffer, sizeof(valuePanelBuffer),
-                                  ImVec2(-1, availH))) {
+    // flat, no rounded frame: it fills the panel
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+    const bool edited = ImGui::InputTextMultiline("##value_panel_edit", valuePanelBuffer, sizeof(valuePanelBuffer),
+                                                  ImVec2(-1, availH));
+    ImGui::PopStyleVar(2);
+    if (edited) {
         // Check if user modified the buffer
         const std::string& currentValue = tableData[selectedRow][selectedCol];
         const std::string bufStr(valuePanelBuffer);
@@ -1765,18 +1770,6 @@ void TableViewerTab::renderMetadataTab() {
         return;
     }
 
-    // Filter input
-    ImGui::SetNextItemWidth(-1);
-    char filterBuf[128];
-    std::strncpy(filterBuf, metadataFilter.c_str(), sizeof(filterBuf) - 1);
-    filterBuf[sizeof(filterBuf) - 1] = '\0';
-    if (ImGui::InputTextWithHint("##meta_filter", "Filter columns...", filterBuf,
-                                 sizeof(filterBuf))) {
-        metadataFilter = filterBuf;
-    }
-
-    ImGui::Separator();
-
     // Column metadata table
     if (ImGui::BeginTable("##MetadataColumns", 4,
                           ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
@@ -1787,20 +1780,7 @@ void TableViewerTab::renderMetadataTab() {
         ImGui::TableSetupColumn("PK", ImGuiTableColumnFlags_WidthFixed, 30.0f);
         ImGui::TableHeadersRow();
 
-        // Convert filter to lowercase for case-insensitive matching
-        std::string filterLower = metadataFilter;
-        std::ranges::transform(filterLower, filterLower.begin(), ::tolower);
-
         for (const auto& col : table_.columns) {
-            // Apply filter
-            if (!filterLower.empty()) {
-                std::string nameLower = col.name;
-                std::ranges::transform(nameLower, nameLower.begin(), ::tolower);
-                if (nameLower.find(filterLower) == std::string::npos) {
-                    continue;
-                }
-            }
-
             ImGui::TableNextRow();
 
             // Name column - highlight if it matches selected column

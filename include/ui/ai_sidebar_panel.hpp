@@ -38,6 +38,7 @@ public:
             currentSessionId_ = 0;
         }
     }
+    DbMcpServer& toolServer() { return mcp_; } // tests call the agent tools through it
     [[nodiscard]] DatabaseInterface* database() const {
         return db_.get();
     }

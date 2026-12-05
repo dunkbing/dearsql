@@ -238,11 +238,34 @@ namespace {
         bool canSaveConnections() override {
             return true;
         }
-        std::string saveConnection(const std::string& spec, const std::string& name,
-                                   std::string& error) override {
+        std::string savedLabel; // "tag color" of the last save
+        std::string saveConnection(const std::string& spec, const std::string& name, const std::string& tag,
+                                   const std::string& color, std::string& error) override {
+            savedLabel = tag + " " + color;
             if (spec.starts_with("postgres://"))
                 return name.empty() ? "shop" : name; // pretend saved, then "shop" opens
             error = "the user rejected it";
+            return "";
+        }
+    };
+
+    // the user's connection beside two an agent added
+    class LabelledHost : public AskingHost {
+    public:
+        using AskingHost::AskingHost;
+        std::vector<std::string> changed;
+        std::vector<mcp::ConnectionEntry> connections() override {
+            return {{"shop", "sqlite", true, "prod", "red"},
+                    {"scratch", "postgresql", false, "agent-docker", "purple"},
+                    {"old", "postgresql", false, "agent", ""}};
+        }
+        std::string updateConnection(const std::string& name, const std::string& newName, const std::string& tag,
+                                     const std::string& color) override {
+            changed.push_back("update " + name + " " + newName + " " + tag + " " + color);
+            return "";
+        }
+        std::string removeConnection(const std::string& name) override {
+            changed.push_back("remove " + name);
             return "";
         }
     };
@@ -267,7 +290,7 @@ TEST_F(McpToolsTest, WritesWaitForTheUserAndAddConnectionSaves) {
     auto listed = s.handle({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}).dump();
     EXPECT_NE(listed.find("add_connection"), std::string::npos);
     r = s.callTool("add_connection", {{"url", "postgres://me@localhost/shop"}});
-    EXPECT_NE(text(r).find("Saved and connected to shop"), std::string::npos) << text(r);
+    EXPECT_NE(text(r).find("Saved as shop (tag agent) and connected"), std::string::npos) << text(r);
     r = s.callTool("add_connection", {{"url", "/nope.db"}});
     EXPECT_NE(text(r).find("Not saved: the user rejected it"), std::string::npos) << text(r);
 
@@ -595,4 +618,46 @@ TEST_F(McpToolsTest, ExportQueryInTheAppAsksForAnAbsolutePathAndApproval) {
     EXPECT_FALSE(err3) << yes;
     EXPECT_TRUE(std::filesystem::exists(path));
     std::filesystem::remove(path);
+}
+
+TEST_F(McpToolsTest, AgentLabelsAndManagesOnlyItsOwnConnections) {
+    LabelledHost host(conn);
+    mcp::Server s(host, true);
+    auto text = [](const nlohmann::json& r) { return r["content"][0]["text"].get<std::string>(); };
+
+    // it sees the labels, and which ones are its own
+    auto r = s.callTool("list_connections", nlohmann::json::object());
+    EXPECT_NE(text(r).find("shop  sqlite  open  tag prod\n"), std::string::npos) << text(r);
+    EXPECT_NE(text(r).find("scratch  postgresql  closed  tag agent-docker (yours)"), std::string::npos) << text(r);
+
+    // a label it picks stays under agent; the colour defaults to purple and must be a palette key
+    r = s.callTool("add_connection", {{"url", "postgres://me@localhost/shop"}, {"tag", "docker"}});
+    EXPECT_EQ(host.savedLabel, "agent-docker purple");
+    s.callTool("add_connection", {{"url", "postgres://me@localhost/shop"}});
+    EXPECT_EQ(host.savedLabel, "agent purple");
+    r = s.callTool("add_connection", {{"url", "postgres://me@localhost/shop"}, {"color", "pink"}});
+    EXPECT_TRUE(r["isError"].get<bool>());
+
+    // the user's own: refused before the user is even asked
+    r = s.callTool("update_connection", {{"connection", "shop"}, {"name", "mine"}});
+    EXPECT_TRUE(r["isError"].get<bool>());
+    EXPECT_NE(text(r).find("the user's connection (tag prod)"), std::string::npos) << text(r);
+    r = s.callTool("remove_connection", {{"connection", "shop"}});
+    EXPECT_TRUE(r["isError"].get<bool>());
+    EXPECT_TRUE(host.changed.empty());
+
+    // its own: changed, keeping what it did not name; a new tag stays under agent
+    r = s.callTool("update_connection", {{"connection", "scratch"}, {"tag", "test"}, {"color", "green"}});
+    EXPECT_FALSE(r["isError"].get<bool>()) << text(r);
+    r = s.callTool("update_connection", {{"connection", "scratch"}, {"name", "old"}});
+    EXPECT_TRUE(r["isError"].get<bool>()); // taken
+    r = s.callTool("remove_connection", {{"connection", "old"}});
+    EXPECT_FALSE(r["isError"].get<bool>()) << text(r);
+    ASSERT_EQ(host.changed.size(), 2u);
+    EXPECT_EQ(host.changed[0], "update scratch scratch agent-test green");
+    EXPECT_EQ(host.changed[1], "remove old");
+
+    auto listed = s.handle({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}).dump();
+    EXPECT_NE(listed.find("update_connection"), std::string::npos);
+    EXPECT_NE(listed.find("remove_connection"), std::string::npos);
 }

@@ -113,7 +113,7 @@ std::vector<mcp::ConnectionEntry> DbMcpServer::connections() {
     std::lock_guard lock(stateMutex_);
     std::vector<mcp::ConnectionEntry> out;
     for (const auto& c : connections_)
-        out.push_back({c.name, c.type, c.connected && (c.lib || c.s3)});
+        out.push_back({c.name, c.type, c.connected && (c.lib || c.s3), c.tag, c.color});
     return out;
 }
 
@@ -194,13 +194,16 @@ std::string DbMcpServer::connect(const std::string& name) {
 
 // http thread: queue for the UI thread and wait, without outliving stop()
 std::pair<bool, std::string> DbMcpServer::askUi(UiRequest::Kind kind, const std::string& connection,
-                                                const std::string& text) {
+                                                const std::string& text, const std::string& tag,
+                                                const std::string& color) {
     if (stopping_)
         return {false, "DearSQL closed the database tools."};
     auto request = std::make_shared<UiRequest>();
     request->kind = kind;
     request->connection = connection;
     request->text = text;
+    request->tag = tag;
+    request->color = color;
     auto reply = request->reply.get_future();
     {
         std::lock_guard lock(uiMutex_);
@@ -239,10 +242,21 @@ std::string DbMcpServer::approveWrite(const std::string& connection, const std::
     return ok ? "" : why;
 }
 
-std::string DbMcpServer::saveConnection(const std::string& spec, const std::string& name,
-                                        std::string& error) {
-    auto [ok, result] = askUi(UiRequest::Kind::SaveConnection, spec, name);
+std::string DbMcpServer::saveConnection(const std::string& spec, const std::string& name, const std::string& tag,
+                                        const std::string& color, std::string& error) {
+    auto [ok, result] = askUi(UiRequest::Kind::SaveConnection, spec, name, tag, color);
     if (!ok)
         error = result;
     return ok ? result : "";
+}
+
+std::string DbMcpServer::updateConnection(const std::string& name, const std::string& newName,
+                                          const std::string& tag, const std::string& color) {
+    auto [ok, why] = askUi(UiRequest::Kind::UpdateConnection, name, newName, tag, color);
+    return ok ? "" : why;
+}
+
+std::string DbMcpServer::removeConnection(const std::string& name) {
+    auto [ok, why] = askUi(UiRequest::Kind::RemoveConnection, name, "");
+    return ok ? "" : why;
 }

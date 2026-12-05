@@ -26,6 +26,8 @@ struct McpConnectionInfo {
     bool connected = false;
     std::shared_ptr<dearsql::IConnection> lib; // null when closed
     std::shared_ptr<const S3Client> s3;        // S3 connections, null when closed
+    std::string tag;   // its env tag: "agent..." when an agent added it
+    std::string color;
 };
 
 class DbMcpServer : private mcp::Host {
@@ -60,10 +62,11 @@ public:
     // a write to approve or a connection to save, answered on the UI thread: the
     // tool waits (5 min at most) for reply; {ok, name or reason}
     struct UiRequest {
-        enum class Kind { Write, SaveConnection };
+        enum class Kind { Write, SaveConnection, UpdateConnection, RemoveConnection };
         Kind kind{};
-        std::string connection; // Write: the target; SaveConnection: the URL or file
-        std::string text;       // Write: the sql; SaveConnection: the name asked for
+        std::string connection; // Write, Update, Remove: the target; SaveConnection: the URL or file
+        std::string text;       // Write: the sql; Save: the name asked for; Update: the new name
+        std::string tag, color; // Save, Update: the label
         std::promise<std::pair<bool, std::string>> reply;
         // the answer and the timeout race for it: whoever sets it first decides
         std::atomic<bool> settled = false;
@@ -84,10 +87,14 @@ private:
     bool canSaveConnections() override {
         return true;
     }
-    std::string saveConnection(const std::string& spec, const std::string& name,
+    std::string updateConnection(const std::string& name, const std::string& newName, const std::string& tag,
+                                 const std::string& color) override;
+    std::string removeConnection(const std::string& name) override;
+    std::string saveConnection(const std::string& spec, const std::string& name, const std::string& tag,
+                               const std::string& color,
                                std::string& error) override;
-    std::pair<bool, std::string> askUi(UiRequest::Kind kind, const std::string& connection,
-                                       const std::string& text);
+    std::pair<bool, std::string> askUi(UiRequest::Kind kind, const std::string& connection, const std::string& text,
+                                       const std::string& tag = "", const std::string& color = "");
 
     mcp::Server tools_{*this, true}; // writes go through approveWrite
     std::unique_ptr<httplib::Server> server_;

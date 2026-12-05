@@ -37,6 +37,25 @@ namespace mcp {
             using std::runtime_error::runtime_error;
         };
 
+        // an agent's connections carry a tag of "agent" or "agent-..."; the user's never do,
+        // unless the user hands one over by tagging it so
+        bool isAgentTag(const std::string& tag) {
+            return tag == "agent" || tag.starts_with("agent-");
+        }
+        // what the agent asked for, kept inside its own namespace: "docker" -> "agent-docker"
+        std::string agentTag(const std::string& asked) {
+            return asked.empty() ? "agent" : isAgentTag(asked) ? asked : "agent-" + asked;
+        }
+        constexpr const char* CONNECTION_COLORS[] = {"red", "peach", "yellow", "green", "blue", "purple"};
+        std::string checkedColor(const std::string& asked, const std::string& fallback) {
+            if (asked.empty())
+                return fallback;
+            if (std::ranges::find(CONNECTION_COLORS, asked) == std::end(CONNECTION_COLORS))
+                throw ToolError("Unknown color '" + asked +
+                                "'. Use one of: red, peach, yellow, green, blue, purple.");
+            return asked;
+        }
+
         // first present key among aliases; agents mix up names, so accept them all
         std::string str(const json& args, std::initializer_list<const char*> keys) {
             for (const char* k : keys) {
@@ -286,6 +305,11 @@ namespace mcp {
                "how many error cells (#N/A) read as NULL. Values are what Excel last calculated; "
                "nothing is recalculated. Cite cells by the column letter and the row numbers "
                "describe_table gives.\n\n"
+               "## Connections you add\n"
+               "Where add_connection is offered, connections you add are tagged \"agent\" (or "
+               "\"agent-<label>\") and list_connections marks them \"(yours)\". Reuse one before "
+               "adding another; update_connection and remove_connection work on yours only, never "
+               "on the user's.\n\n"
                "## Rules\n"
                "1. Never guess table or column names: search_schema, then describe_table.\n"
                "2. Put LIMIT (TOP on SQL Server) on exploratory queries; aggregate in SQL "
@@ -503,18 +527,46 @@ namespace mcp {
             tools.push_back(std::move(def));
         }
         if (canSaveConnections) {
+            const json tag = {{"type", "string"},
+                              {"description", "A label for it, grouped in the sidebar: kept under "
+                                              "\"agent\" (\"docker\" becomes \"agent-docker\")"}};
+            const json color = {{"type", "string"},
+                                {"enum", {"red", "peach", "yellow", "green", "blue", "purple"}}};
             auto def =
                 toolDef("add_connection",
-                        "Save a new connection in DearSQL (the user approves it first) and open "
-                        "it. Only for a database the user wants added, e.g. a local one you just "
-                        "started.",
+                        "Save a new connection in DearSQL and open it. Local ones (localhost, a "
+                        "file) are saved at once; others wait for the user to approve. Only for a "
+                        "database the user wants added, e.g. one you just started. Check "
+                        "list_connections first: reuse one you added before.",
                         {{"url",
                           {{"type", "string"},
                            {"description", "Connection URL (postgres://user:pass@host:5432/db, "
                                            "mysql://, ...) or a SQLite/DuckDB/CSV file path"}}},
-                         {"name", {{"type", "string"}, {"description", "Optional display name"}}}},
+                         {"name", {{"type", "string"}, {"description", "Optional display name"}}},
+                         {"tag", tag},
+                         {"color", {{"type", "string"},
+                                    {"enum", color["enum"]},
+                                    {"description", "Default purple"}}}},
                         {"url"});
             def["annotations"]["readOnlyHint"] = false;
+            tools.push_back(std::move(def));
+            def = toolDef("update_connection",
+                          "Rename or relabel a connection you added (its tag starts with \"agent\"). "
+                          "The user's own connections cannot be changed. Asks the user first.",
+                          {{"connection", {{"type", "string"}}},
+                           {"name", {{"type", "string"}, {"description", "New display name"}}},
+                           {"tag", tag},
+                           {"color", color}},
+                          {"connection"});
+            def["annotations"]["readOnlyHint"] = false;
+            tools.push_back(std::move(def));
+            def = toolDef("remove_connection",
+                          "Delete a saved connection you added (its tag starts with \"agent\"), e.g. "
+                          "for a database you started and stopped. The user's own connections "
+                          "cannot be removed. Asks the user first; the database itself is untouched.",
+                          {{"connection", {{"type", "string"}}}}, {"connection"});
+            def["annotations"]["readOnlyHint"] = false;
+            def["annotations"]["destructiveHint"] = true;
             tools.push_back(std::move(def));
         }
         return tools;
@@ -659,6 +711,10 @@ namespace mcp {
                 return textResult(listTables(args));
             if (name == "describe_table")
                 return textResult(describeTable(args));
+            if (name == "update_connection" && host_.canSaveConnections())
+                return textResult(updateConnection(args));
+            if (name == "remove_connection" && host_.canSaveConnections())
+                return textResult(removeConnection(args));
             if (name == "add_connection" && host_.canSaveConnections())
                 return textResult(addConnection(args));
             if (name == "execute_sql" && allowWrites_)
@@ -855,8 +911,9 @@ namespace mcp {
         const auto focus = host_.focus().first;
         std::string out;
         for (const auto& c : conns) {
-            out += std::format("{} {}  {}  {}", c.name == focus ? "*" : "-", c.name, c.type,
-                               c.open ? "open" : "closed");
+            out += std::format("{} {}  {}  {}{}", c.name == focus ? "*" : "-", c.name, c.type,
+                               c.open ? "open" : "closed",
+                               c.tag.empty() ? "" : "  tag " + c.tag + (isAgentTag(c.tag) ? " (yours)" : ""));
             if (auto lib = c.open ? host_.connection(c.name) : nullptr) {
                 try {
                     auto dbs = lib->databases();
@@ -902,13 +959,54 @@ namespace mcp {
         const std::string spec = str(args, {"url", "uri", "path", "connection"});
         if (spec.empty())
             throw ToolError("Missing 'url'.");
+        const std::string tag = agentTag(str(args, {"tag", "label", "group"}));
+        const std::string color = checkedColor(str(args, {"color", "colour"}), "purple");
         std::string error;
-        const std::string name = host_.saveConnection(spec, str(args, {"name"}), error);
+        const std::string name = host_.saveConnection(spec, str(args, {"name"}), tag, color, error);
         if (name.empty())
             throw ToolError("Not saved: " + error);
         if (auto err = host_.connect(name); !err.empty())
             throw ToolError("Saved as " + name + ", but it did not open: " + err);
-        return "Saved and connected to " + name + ".";
+        return "Saved as " + name + " (tag " + tag + ") and connected.";
+    }
+
+    ConnectionEntry Server::agentsConnection(const std::string& name) {
+        const std::string found = findConnection(name);
+        for (const auto& c : host_.connections()) {
+            if (c.name != found)
+                continue;
+            if (!isAgentTag(c.tag))
+                throw ToolError(found + " is the user's connection" +
+                                (c.tag.empty() ? "" : " (tag " + c.tag + ")") +
+                                "; only connections tagged agent... can be changed. Ask the user.");
+            return c;
+        }
+        throw ToolError("No connection named " + name + ". Call list_connections.");
+    }
+
+    std::string Server::updateConnection(const json& args) {
+        const ConnectionEntry c = agentsConnection(str(args, {"connection"}));
+        const std::string newName = str(args, {"name", "newName", "new_name"});
+        const std::string askedTag = str(args, {"tag", "label", "group"});
+        const std::string tag = askedTag.empty() ? c.tag : agentTag(askedTag);
+        const std::string color = checkedColor(str(args, {"color", "colour"}), c.color);
+        if ((newName.empty() || newName == c.name) && tag == c.tag && color == c.color)
+            return c.name + " already looks like that.";
+        if (!newName.empty() && newName != c.name &&
+            std::ranges::any_of(host_.connections(), [&](const auto& o) { return o.name == newName; }))
+            throw ToolError("A connection named " + newName + " already exists.");
+        if (auto err = host_.updateConnection(c.name, newName.empty() ? c.name : newName, tag, color);
+            !err.empty())
+            throw ToolError("Not changed: " + err);
+        return std::format("{} is now {} (tag {}, {}).", c.name, newName.empty() ? c.name : newName, tag,
+                           color.empty() ? "no colour" : color);
+    }
+
+    std::string Server::removeConnection(const json& args) {
+        const ConnectionEntry c = agentsConnection(str(args, {"connection", "name"}));
+        if (auto err = host_.removeConnection(c.name); !err.empty())
+            throw ToolError("Not removed: " + err);
+        return "Removed the saved connection " + c.name + ". The database itself was not touched.";
     }
 
     std::string Server::findConnection(const std::string& name) {

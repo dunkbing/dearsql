@@ -635,7 +635,13 @@ void DatabaseSidebarNew::renderDatabaseNode(const std::shared_ptr<DatabaseInterf
             ImGui::GetColorU32(accent));
     }
 
+    // a file just opened: open its row, in view, until its tables node opens too
+    const bool reveal = app.isRevealing(db.get());
+    if (reveal)
+        ImGui::SetNextItemOpen(true);
     const bool dbOpen = ImGui::TreeNodeEx(dbLabel.c_str(), dbFlags);
+    if (reveal)
+        ImGui::SetScrollHereY();
     const ImVec2 nodeMin = ImGui::GetItemRectMin();
     const ImVec2 nodeMax = ImGui::GetItemRectMax();
 

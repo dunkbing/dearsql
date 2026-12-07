@@ -89,6 +89,12 @@ public:
     [[nodiscard]] std::shared_ptr<DatabaseInterface> getSelectedDatabase() const;
     void setSelectedDatabase(const std::shared_ptr<DatabaseInterface>& db);
     void clearSelectedDatabase();
+    // a file just opened: the sidebar expands its row and its tables once
+    void revealInSidebar(const DatabaseInterface* db) { revealDb_ = db; }
+    [[nodiscard]] bool isRevealing(const DatabaseInterface* db) const {
+        return db && revealDb_ == db;
+    }
+    void revealDone() { revealDb_ = nullptr; }
 
     // UI state
     void resetDockingLayout() {
@@ -196,6 +202,7 @@ private:
     ImGuiID centerDockId = 0;
     ImGuiID rightDockId = 0;
     std::weak_ptr<DatabaseInterface> selectedDatabase;
+    const DatabaseInterface* revealDb_ = nullptr; // compared only, never dereferenced
     bool dockingLayoutInitialized = false;
 
     // Data

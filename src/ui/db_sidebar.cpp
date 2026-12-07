@@ -36,6 +36,10 @@
 #include <memory>
 #include <ranges>
 #include <spdlog/spdlog.h>
+#if defined(_WIN32) && !defined(DEARSQL_MOBILE)
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 namespace {
     // the assistant (agents, chats) is desktop only for now
@@ -52,6 +56,39 @@ namespace {
         }
         Application::getInstance().getTabManager()->createCsvEditorTab(fileDb->getPath());
     }
+
+#ifndef DEARSQL_MOBILE
+#if defined(__APPLE__)
+    constexpr const char* kRevealLabel = "Show in Finder";
+#elif defined(_WIN32)
+    constexpr const char* kRevealLabel = "Show in Explorer";
+#else
+    constexpr const char* kRevealLabel = "Open Containing Folder";
+#endif
+
+    // selects the file in the os file manager (linux: opens its folder)
+    void revealInFileManager(const std::string& path) {
+#if defined(_WIN32)
+        const auto wpath = std::filesystem::path(std::u8string(path.begin(), path.end())).wstring();
+        const std::wstring args = L"/select,\"" + wpath + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+#else
+        // single-quoted for sh, so a path can't inject a command
+        const auto quote = [](const std::string& s) {
+            std::string q = "'";
+            for (const char c : s)
+                q += c == '\'' ? std::string("'\\''") : std::string(1, c);
+            return q + "'";
+        };
+#if defined(__APPLE__)
+        std::system(("open -R " + quote(path)).c_str());
+#else
+        const auto dir = std::filesystem::path(path).parent_path().string();
+        std::system(("xdg-open " + quote(dir) + " >/dev/null 2>&1 &").c_str());
+#endif
+#endif
+    }
+#endif
 } // namespace
 
 DatabaseHierarchy* DatabaseSidebarNew::getHierarchy(const std::shared_ptr<DatabaseInterface>& db) {
@@ -666,6 +703,10 @@ void DatabaseSidebarNew::renderDatabaseNode(const std::shared_ptr<DatabaseInterf
     } else if (dearsql::isCsvPath(connectionInfo.path)) {
         ImGui::GetWindowDrawList()->AddText(dbIconPos, ImGui::GetColorU32(colors.success),
                                             ICON_FA_FILE_CSV);
+    } else if (dearsql::isXlsxPath(connectionInfo.path)) {
+        // a workbook opens through sqlite, but isn't one
+        ImGui::GetWindowDrawList()->AddText(dbIconPos, ImGui::GetColorU32(colors.success),
+                                            ICON_FA_FILE_EXCEL);
     } else {
         ImTextureID iconTex = texMgr.getIcon(type);
         const ImVec2 iconMax = ImVec2(dbIconPos.x + iconSize, dbIconPos.y + iconSize);
@@ -922,6 +963,13 @@ void DatabaseSidebarNew::handleDatabaseContextMenu(const std::shared_ptr<Databas
                 }
             }
         }
+#ifndef DEARSQL_MOBILE
+        if (const auto& path = db->getConnectionInfo().path;
+            isFileDatabase(db->getConnectionInfo().type) && !path.empty() &&
+            ImGui::MenuItem(kRevealLabel)) {
+            revealInFileManager(path);
+        }
+#endif
         auto& app = Application::getInstance();
 
         const bool isS3 = db->getConnectionInfo().type == DatabaseType::S3;

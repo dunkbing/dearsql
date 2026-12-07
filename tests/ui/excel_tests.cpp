@@ -80,4 +80,45 @@ void RegisterExcelTests(ImGuiTestEngine* engine) {
         ctx->Yield();
         std::filesystem::remove(path);
     };
+
+    // opening a file (drop, menu, finder) shows it: the row and its tables open by themselves
+    t = IM_REGISTER_TEST(engine, "Excel", "Opening a file shows its tables");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        const auto path = (std::filesystem::temp_directory_path() /
+                           std::format("dearsql_ui_{}.xlsx",
+                                       std::chrono::steady_clock::now().time_since_epoch().count()))
+                              .string();
+        {
+            xlsx::Writer w(path);
+            w.beginSheet("cities", {"id", "name"}, {"integer", "text"});
+            w.addRow({"1", "hanoi"});
+            std::string error;
+            IM_CHECK_SILENT(w.save(error));
+        }
+        auto& app = Application::getInstance();
+        app.openFile(path);
+        std::shared_ptr<DatabaseInterface> db;
+        for (const auto& d : app.getDatabases())
+            if (auto* f = dynamic_cast<FileDatabase*>(d.get());
+                f && std::filesystem::exists(f->getPath()) &&
+                std::filesystem::equivalent(f->getPath(), path))
+                db = d;
+        IM_CHECK_SILENT(db != nullptr);
+        auto* file = dynamic_cast<FileDatabase*>(db.get());
+        // nothing but frames: the sidebar connects, opens and loads on its own
+        for (int i = 0; i < 300 && !(file->isTablesLoaded() && !file->getTables().empty()); ++i)
+            ctx->Yield();
+        IM_CHECK(file->isTablesLoaded());
+        IM_CHECK_EQ(file->getTables().size(), 1u);
+        ctx->SetRef("Databases");
+        const auto tables = ctx->ItemInfo(
+            std::format("**/###sqlite_tables_{:p}", static_cast<void*>(file)).c_str());
+        IM_CHECK((tables.StatusFlags & ImGuiItemStatusFlags_Opened) != 0);
+        IM_CHECK(!app.isRevealing(db.get()));
+
+        app.getAppState()->deleteConnection(db->getConnectionId());
+        app.removeDatabase(db);
+        ctx->Yield();
+        std::filesystem::remove(path);
+    };
 }

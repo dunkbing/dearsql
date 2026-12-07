@@ -1104,6 +1104,10 @@ void DatabaseHierarchy::renderSQLiteNode() {
     {
         const std::string tablesNodeId =
             std::format("sqlite_tables_{:p}", static_cast<void*>(sqliteDb));
+        if (app.isRevealing(sqliteDb)) {
+            ImGui::SetNextItemOpen(true);
+            Application::getInstance().revealDone();
+        }
         const bool tablesOpen = renderTreeNodeWithIcon("Tables", tablesNodeId, ICON_FK_TABLE,
                                                        ImGui::GetColorU32(colors.hues.green));
 

@@ -368,7 +368,7 @@ static void renderFileDragHint() {
     dl->AddRectFilled(a, b, ImGui::GetColorU32(tint), Theme::Radius::Md);
     dl->AddRect(a, b, ImGui::GetColorU32(c.primary), Theme::Radius::Md, 0, 2.0f);
 
-    const char* label = "Drop a SQLite, DuckDB or CSV file to open it";
+    const char* label = "Drop a SQLite, DuckDB, CSV or Excel file to open it";
     const ImVec2 ts = ImGui::CalcTextSize(label);
     const ImVec2 pad(Theme::Spacing::L, Theme::Spacing::M);
     // bottom centre, clear of the empty-state text in the middle
@@ -1005,6 +1005,7 @@ void Application::openFile(const std::string& rawPath) {
                 }
             }
             setSelectedDatabase(db);
+            revealInSidebar(db.get());
             if (isCsv)
                 tabManager->createCsvEditorTab(path);
             return;
@@ -1044,6 +1045,7 @@ void Application::openFile(const std::string& rawPath) {
 
     addDatabase(db);
     setSelectedDatabase(db);
+    revealInSidebar(db.get());
     if (workbook)
         db->startConnectionAsync();
     if (isCsv)

@@ -116,6 +116,14 @@ void RegisterExcelTests(ImGuiTestEngine* engine) {
         IM_CHECK((tables.StatusFlags & ImGuiItemStatusFlags_Opened) != 0);
         IM_CHECK(!app.isRevealing(db.get()));
 
+        // its menu can show the file (not clicked: that would open finder)
+        ctx->ItemClick(std::format("**/###db_{:p}", static_cast<void*>(db.get())).c_str(),
+                       ImGuiMouseButton_Right);
+        ctx->Yield(2);
+        IM_CHECK(ctx->ItemExists("//$FOCUSED/Show in Finder"));
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+
         app.getAppState()->deleteConnection(db->getConnectionId());
         app.removeDatabase(db);
         ctx->Yield();

@@ -67,7 +67,13 @@ namespace {
 #endif
 
     // selects the file in the os file manager (linux: opens its folder)
-    void revealInFileManager(const std::string& path) {
+    void revealInFileManager(const std::string& rawPath) {
+        // a typed path can be bare ("local.db"): its parent would be empty
+        std::error_code ec;
+        const auto absPath = std::filesystem::absolute(
+            std::filesystem::path(std::u8string(rawPath.begin(), rawPath.end())), ec);
+        const auto u8 = absPath.u8string();
+        const std::string path = ec ? rawPath : std::string(u8.begin(), u8.end());
 #if defined(_WIN32)
         const auto wpath = std::filesystem::path(std::u8string(path.begin(), path.end())).wstring();
         const std::wstring args = L"/select,\"" + wpath + L"\"";

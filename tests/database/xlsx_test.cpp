@@ -307,6 +307,39 @@ TEST(Xlsx, WorkbookOpensAsTables) {
     std::filesystem::remove(path);
 }
 
+// #138: a sheet name with spaces around it becomes a table named without them; an
+// exactly named sheet keeps its name
+TEST(Xlsx, SheetNameIsTrimmed) {
+    const auto path = tmpPath("dearsql_trim_test.xlsx");
+    {
+        OpenXLSX::XLDocument doc;
+        doc.create(path, true);
+        doc.workbook().worksheet("Sheet1").setName("Sheet A ");
+        doc.workbook().worksheet("Sheet A ").cell("A1").value() = "id";
+        doc.workbook().worksheet("Sheet A ").cell("A2").value() = 1;
+        doc.workbook().addWorksheet("Sheet A");
+        doc.workbook().worksheet("Sheet A").cell("A1").value() = "id";
+        doc.save();
+        doc.close();
+    }
+    dearsql::ConnectionInfo info;
+    info.type = dearsql::DatabaseType::SQLITE;
+    info.path = path;
+    auto conn = dearsql::makeConnection(info);
+    auto [ok, err] = conn->open();
+    ASSERT_TRUE(ok) << err;
+    auto db = conn->database();
+    std::vector<std::string> tables;
+    for (const auto& t : db->tables())
+        tables.push_back(t.name);
+    std::ranges::sort(tables);
+    EXPECT_EQ(tables, (std::vector<std::string>{"Sheet A", "Sheet A_2"}));
+    EXPECT_EQ(rows(*db, "SELECT COUNT(*) FROM \"Sheet A_2\"")[0][0], "1");
+    EXPECT_NE(db->describeTable("Sheet A_2").comment.find("\"Sheet A \""), std::string::npos);
+    conn->close();
+    std::filesystem::remove(path);
+}
+
 TEST(Xlsx, UnreadableWorkbookFailsToOpen) {
     const auto path = tmpPath("dearsql_not_a_workbook.xlsx");
     {

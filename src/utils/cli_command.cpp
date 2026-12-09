@@ -8,6 +8,9 @@
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
+#elif defined(__FreeBSD__)
+#include <sys/sysctl.h>
+#include <sys/types.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -31,6 +34,14 @@ namespace {
         std::error_code ec;
         auto p = fs::canonical("/proc/self/exe", ec);
         return ec ? fs::path{} : p;
+#elif defined(__FreeBSD__)
+        // no /proc by default: the kernel knows the path
+        int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
+        char buf[4096];
+        size_t size = sizeof(buf);
+        if (sysctl(mib, 4, buf, &size, nullptr, 0) != 0)
+            return {};
+        return fs::path(buf);
 #else
         return {};
 #endif
@@ -77,7 +88,7 @@ namespace CliCommand {
     }
 
     bool supported() {
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__)
         return true;
 #else
         return false;
@@ -89,7 +100,7 @@ namespace CliCommand {
             return custom;
 #if defined(__APPLE__)
         return "/usr/local/bin/dearsql";
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__FreeBSD__)
         const char* home = std::getenv("HOME");
         return (fs::path(home ? home : ".") / ".local/bin/dearsql").string();
 #else

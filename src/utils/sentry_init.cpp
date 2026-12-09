@@ -11,7 +11,7 @@ namespace {
         if (home) {
             return std::string(home) + "/Library/Application Support/DearSQL/.sentry-native";
         }
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__FreeBSD__)
         const char* xdg = std::getenv("XDG_DATA_HOME");
         if (xdg) {
             return std::string(xdg) + "/DearSQL/.sentry-native";

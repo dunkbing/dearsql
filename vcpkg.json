@@ -47,7 +47,7 @@
     },
     {
       "name": "glfw3",
-      "platform": "!linux & !ios & !android"
+      "platform": "!linux & !freebsd & !ios & !android"
     },
     {
       "name": "sentry-native",

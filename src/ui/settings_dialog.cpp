@@ -120,7 +120,7 @@ void SettingsDialog::render() {
     if (bool on = app.showFps(); ImGui::Checkbox("Show frame rate", &on)) {
         app.setShowFps(on);
     }
-#if !defined(__linux__) && !defined(DEARSQL_MOBILE) // gtk and uikit pace frames to the display
+#if !defined(__linux__) && !defined(__FreeBSD__) && !defined(DEARSQL_MOBILE) // gtk and uikit pace frames to the display
     ImGui::SameLine(0.0f, Theme::Spacing::XL);
     if (bool on = app.vsync(); ImGui::Checkbox("VSync", &on)) {
         app.setVSync(on);

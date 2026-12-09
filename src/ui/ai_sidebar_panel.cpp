@@ -627,8 +627,12 @@ namespace {
         const auto& i = parsed.info;
         if (!i.path.empty())
             return std::format("{} {}", databaseTypeToString(i.type), i.path);
-        return std::format("{} {}{}@{}:{}/{}", databaseTypeToString(i.type), i.username,
-                           i.password.empty() ? "" : ":***", i.host, i.port, i.database);
+        auto text = std::format("{} {}{}@{}:{}/{}", databaseTypeToString(i.type), i.username,
+                                i.password.empty() ? "" : ":***", i.host, i.port, i.database);
+        if (i.ssh.enabled)
+            text += std::format(" via ssh {}{}{}:{}", i.ssh.username, i.ssh.username.empty() ? "" : "@",
+                                i.ssh.host, i.ssh.port);
+        return text;
     }
 
     // on this machine: a file, or a server on loopback. an agent's add of one is not asked about

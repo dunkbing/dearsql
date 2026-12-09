@@ -431,7 +431,47 @@ ConnectionUrlParseResult parseConnectionUrl(const std::string& url) {
             r.error = "malformed percent-escape in query string";
             return r;
         }
-        applySslmodeFromQuery(r.info, toLower(keyDec), valDec);
+        const std::string key = toLower(keyDec);
+        applySslmodeFromQuery(r.info, key, valDec);
+        if (key == "dearsql_ssh") { // [user@]host[:port], host may be a ~/.ssh/config alias
+            auto& ssh = r.info.ssh;
+            std::string_view v = valDec;
+            if (auto at = v.rfind('@'); at != std::string_view::npos) {
+                ssh.username = std::string(v.substr(0, at));
+                v.remove_prefix(at + 1);
+            }
+            if (v.starts_with('[')) { // [::1]:22
+                auto close = v.find(']');
+                if (close == std::string_view::npos) {
+                    r.error = "malformed ssh host";
+                    return r;
+                }
+                std::string_view after = v.substr(close + 1);
+                v = v.substr(1, close - 1);
+                if (after.starts_with(':') && !parsePort(after.substr(1), ssh.port)) {
+                    r.error = "invalid ssh port";
+                    return r;
+                }
+            } else if (auto colon = v.rfind(':');
+                       colon != std::string_view::npos && v.find(':') == colon) {
+                if (!parsePort(v.substr(colon + 1), ssh.port)) {
+                    r.error = "invalid ssh port";
+                    return r;
+                }
+                v = v.substr(0, colon);
+            }
+            if (v.empty()) {
+                r.error = "ssh needs a host";
+                return r;
+            }
+            ssh.host = std::string(v);
+            ssh.enabled = true;
+        } else if (key == "dearsql_ssh_key") {
+            r.info.ssh.privateKeyPath = valDec;
+            r.info.ssh.authMethod = SSHAuthMethod::PrivateKey;
+        } else if (key == "dearsql_ssh_password") { // the password, or the key's passphrase
+            r.info.ssh.password = valDec;
+        }
     }
 
     r.ok = true;

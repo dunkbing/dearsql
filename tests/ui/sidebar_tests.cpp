@@ -62,7 +62,10 @@ void RegisterSidebarTests(ImGuiTestEngine* engine) {
         ctx->ItemInputValue("##conn_url",
                             "postgres://u@db.internal/app?dearsql_ssh=deploy@bastion:2222"
                             "&dearsql_ssh_key=/keys/id_ed25519");
-        ctx->Yield(5); // the ssh fields show the frame after the url applies
+        // the ssh fields show the frame after the url applies
+        for (int i = 0; i < 120 && !ctx->ItemExists("##ssh_host"); ++i)
+            ctx->Yield();
+        ctx->Yield(2);
         IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_host"), "bastion");
         IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_port"), "2222");
         IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_user"), "deploy");

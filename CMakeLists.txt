@@ -205,7 +205,7 @@ if(APPLE AND NOT IOS)
 elseif(WIN32)
     include(cmake/WinSparkle.cmake)
 endif()
-if(NOT IOS AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "FreeBSD") # it swaps appimages on unix
+if(NOT IOS AND NOT ANDROID)
     set(IMSHELL_UPDATER ON CACHE BOOL "" FORCE)
 endif()
 # ui toolkit: themes, widgets, embedded fonts and images (own repo)

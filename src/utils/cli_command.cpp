@@ -1,8 +1,10 @@
 #include "utils/cli_command.hpp"
 
 #include "utils/process_runner.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 #include <system_error>
 
@@ -141,6 +143,29 @@ namespace CliCommand {
 #else
         return err;
 #endif
+    }
+
+} // namespace CliCommand
+
+namespace CliCommand {
+
+    std::optional<Asset> releaseAsset(const nlohmann::json& manifest, const std::string& key) {
+        const auto downloads = manifest.find("downloads");
+        if (downloads == manifest.end() || !downloads->is_object())
+            return std::nullopt;
+        const auto asset = downloads->find(key);
+        if (asset == downloads->end() || !asset->is_object())
+            return std::nullopt;
+        const auto url = asset->value("url", nlohmann::json()),
+                   sha = asset->value("sha256", nlohmann::json());
+        if (!url.is_string() || !sha.is_string())
+            return std::nullopt;
+        const std::string prefix = "https://github.com/", u = url, s = sha;
+        if (!u.starts_with(prefix) || u.size() == prefix.size() || s.size() != 64 ||
+            !std::ranges::all_of(
+                s, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
+            return std::nullopt;
+        return Asset{u.substr(prefix.size() - 1), s};
     }
 
 } // namespace CliCommand

@@ -177,12 +177,15 @@ bool Application::initialize() {
     LicenseManager::instance().loadStoredLicense();
     LicenseManager::instance().validateStoredLicense();
 
-    // dearsql.dev publishes the appcast (macos, windows) and the manifest (linux)
+    // dearsql.dev publishes the appcast (macos, windows) and the manifest (linux, freebsd)
     imshell::updater::Start({.appName = "DearSQL",
                              .version = APP_VERSION,
                              .appcastUrl = "https://dearsql.dev/appcast.xml",
                              .publicKey = SPARKLE_ED_PUBLIC_KEY,
                              .manifestUrl = "https://dearsql.dev/api/version.json",
+#ifdef __FreeBSD__ // the pkg: only noticed, dearsql upgrade installs it (title_bar.cpp)
+                             .assetKey = "freebsd-amd64",
+#endif
                              // windows: the inno installer stages into install\ (DearSQL.iss)
                              .stageArguments = "/verysilent /update=true"});
 

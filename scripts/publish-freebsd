@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# adds the freebsd package to a release: uploads it and its entry in the release's version.json
+# (the manifest dearsql.dev serves; ci writes it before the package exists). run it while the
+# release is a draft, before the website deploy: the site prerenders the manifest
+#   scripts/publish-freebsd v0.8.7 dist/dearsql-freebsd-amd64.pkg
+set -euo pipefail
+
+TAG="$1"
+PKG="$2"
+REPO=dunkbing/dearsql
+NAME=$(basename "$PKG")
+SHA=$(shasum -a 256 "$PKG" | cut -d' ' -f1)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+gh release download "$TAG" --repo "$REPO" --pattern version.json --dir "$TMP"
+jq --arg url "https://github.com/$REPO/releases/download/$TAG/$NAME" --arg sha "$SHA" \
+    '.downloads["freebsd-amd64"] = {url: $url, sha256: $sha}' "$TMP/version.json" > "$TMP/v.json"
+mv "$TMP/v.json" "$TMP/version.json"
+gh release upload "$TAG" --repo "$REPO" --clobber "$PKG" "$TMP/version.json"
+jq '.downloads["freebsd-amd64"]' "$TMP/version.json"

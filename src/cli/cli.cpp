@@ -197,7 +197,9 @@ or let it run commands:
             std::cout << "dearsql " << APP_VERSION << " is the latest version\n";
             return 0;
         }
+#ifndef __FreeBSD__ // freebsd says it once its checks pass
         std::cout << "upgrading dearsql " << APP_VERSION << " to " << latest << "\n" << std::flush;
+#endif
 #ifdef _WIN32
         const char* temp = std::getenv("TEMP");
 #if defined(_M_ARM64)
@@ -244,6 +246,7 @@ or let it run commands:
             std::cerr << "dearsql: pkg installs it: run dearsql upgrade as root\n";
             return 1;
         }
+        std::cout << "upgrading dearsql " << APP_VERSION << " to " << latest << "\n" << std::flush;
         char file[] = "/tmp/dearsql-XXXXXX.pkg";
         const int fd = mkstemps(file, 4);
         if (fd < 0) {

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# builds dist/dearsql-freebsd-amd64.pkg on FreeBSD. build on the oldest supported major
+# (a package built on 14 installs on 15, not the other way): docs/LINUX_PACKAGING.md
+# release secrets come from the environment (POLAR_ORGANIZATION_ID, CREDS_SECRET) and are
+# only added to APP_METADATA for the build
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build_release}"
+OUT_DIR="${OUT_DIR:-$ROOT_DIR/dist}"
+ID=io.gitlab.dunkbing.dearsql
+VERSION=$(grep '^APP_VERSION=' "$ROOT_DIR/APP_METADATA" | cut -d= -f2)
+
+cp "$ROOT_DIR/APP_METADATA" "$ROOT_DIR/APP_METADATA.orig"
+trap 'mv "$ROOT_DIR/APP_METADATA.orig" "$ROOT_DIR/APP_METADATA"' EXIT
+for key in POLAR_ORGANIZATION_ID CREDS_SECRET; do
+    [[ -n "${!key:-}" ]] && echo "$key=${!key}" >> "$ROOT_DIR/APP_METADATA"
+done
+
+export VCPKG_FORCE_SYSTEM_BINARIES=1
+cmake -S "$ROOT_DIR" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build "$BUILD_DIR" --target dearsql
+strip "$BUILD_DIR/dearsql"
+
+STAGE="$BUILD_DIR/pkg-stage"
+rm -rf "$STAGE" && mkdir -p "$STAGE/usr/local/bin" "$STAGE/usr/local/share/applications" \
+    "$STAGE/usr/local/share/icons/hicolor/256x256/apps"
+install -m 755 "$BUILD_DIR/dearsql" "$STAGE/usr/local/bin/dearsql"
+install -m 644 "$ROOT_DIR/packaging/$ID.desktop" "$STAGE/usr/local/share/applications/$ID.desktop"
+install -m 644 "$ROOT_DIR/assets/appicon.png" "$STAGE/usr/local/share/icons/hicolor/256x256/apps/$ID.png"
+
+# dependencies: the package of every shared library the binary links (base libraries have none)
+deps=""
+for lib in $(ldd "$BUILD_DIR/dearsql" | awk '/=>/ {print $3}'); do
+    origin=$(pkg which -qo "$lib" 2>/dev/null) || continue
+    [[ -n "$origin" ]] || continue
+    name=$(pkg query '%n' "$origin")
+    case "$deps" in *"\"$name\":"*) continue ;; esac
+    deps+="  \"$name\": { origin: \"$origin\", version: \"$(pkg query '%v' "$origin")\" },"$'\n'
+done
+[[ -n "$deps" ]] || { echo "no package dependencies found" >&2; exit 1; }
+
+cat > "$BUILD_DIR/pkg-manifest" <<EOF
+name: dearsql
+version: "$VERSION"
+origin: databases/dearsql
+comment: "Desktop SQL client and agent database tools"
+www: "https://dearsql.dev"
+prefix: /usr/local
+licenselogic: single
+licenses: [ "FSL-1.1-ALv2" ]
+desc: "DearSQL: a native SQL client for SQLite, DuckDB, PostgreSQL, MySQL, MongoDB, Redis, SQL Server and S3, with a terminal client and MCP database tools for coding agents."
+deps: {
+$deps}
+EOF
+cat > "$BUILD_DIR/pkg-plist" <<EOF
+/usr/local/bin/dearsql
+/usr/local/share/applications/$ID.desktop
+/usr/local/share/icons/hicolor/256x256/apps/$ID.png
+EOF
+
+mkdir -p "$OUT_DIR"
+pkg create -M "$BUILD_DIR/pkg-manifest" -p "$BUILD_DIR/pkg-plist" -r "$STAGE" -o "$OUT_DIR"
+mv "$OUT_DIR/dearsql-$VERSION.pkg" "$OUT_DIR/dearsql-freebsd-amd64.pkg"
+sha256 -q "$OUT_DIR/dearsql-freebsd-amd64.pkg" > "$OUT_DIR/dearsql-freebsd-amd64.pkg.sha256"
+echo "$OUT_DIR/dearsql-freebsd-amd64.pkg ($(cat "$OUT_DIR/dearsql-freebsd-amd64.pkg.sha256"))"

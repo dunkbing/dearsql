@@ -254,12 +254,19 @@ void TitleBarView::render(Application& app) {
         app.setSidebarVisible(!app.isSidebarVisible());
     if (newConnection && app.getDatabaseSidebar())
         app.getDatabaseSidebar()->showConnectionDialog();
-    // linux only: sparkle and winsparkle prompt by themselves
+    // linux and freebsd only: sparkle and winsparkle prompt by themselves
     if (imshell::updater::Available()) {
         ImGui::SameLine();
         const std::string tip = "Update available: v" + imshell::updater::LatestVersion();
-        if (barButton("###update", ICON_FA_CIRCLE_ARROW_UP, tip.c_str()))
+        if (barButton("###update", ICON_FA_CIRCLE_ARROW_UP, tip.c_str())) {
+#ifdef __FreeBSD__ // the pkg is root's to replace: say how
+            Alert::show("Update Available",
+                        "DearSQL " + imshell::updater::LatestVersion() +
+                            " is out. To install it, run as root:\n\n    dearsql upgrade");
+#else
             imshell::updater::Check();
+#endif
+        }
     }
     const float leftEnd = ImGui::GetItemRectMax().x;
 

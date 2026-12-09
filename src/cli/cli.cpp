@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -223,6 +224,52 @@ or let it run commands:
         return std::system(std::format("start \"\" \"{}\" /silent /launch=no", setup).c_str()) == 0
                    ? 0
                    : 1;
+#elif defined(__FreeBSD__)
+        // the pkg from the manifest's freebsd-amd64 entry, checked against its sha256
+        if (CliCommand::executable() != "/usr/local/bin/dearsql" ||
+            std::system("pkg info -e dearsql") != 0) {
+            std::cerr << "dearsql: this copy wasn't installed with pkg; get the latest from "
+                         "https://dearsql.dev\n";
+            return 1;
+        }
+        const auto downloads = json.value("downloads", nlohmann::json::object());
+        const auto asset = downloads.value("freebsd-amd64", nlohmann::json::object());
+        const std::string url = asset.value("url", ""), sha = asset.value("sha256", "");
+        const std::string prefix = "https://github.com/";
+        if (!url.starts_with(prefix) || sha.size() != 64) {
+            std::cerr << "dearsql: " << latest << " isn't out for FreeBSD yet\n";
+            return 1;
+        }
+        if (geteuid() != 0) {
+            std::cerr << "dearsql: pkg installs it: run dearsql upgrade as root\n";
+            return 1;
+        }
+        char file[] = "/tmp/dearsql-XXXXXX.pkg";
+        const int fd = mkstemps(file, 4);
+        if (fd < 0) {
+            std::cerr << "dearsql: could not create a temporary file\n";
+            return 1;
+        }
+        error = httpGet("github.com", url.substr(prefix.size() - 1),
+                        [&](const char* d, size_t n) { (void)!write(fd, d, n); });
+        close(fd);
+        std::string got;
+        if (error.empty()) {
+            if (FILE* p = popen(std::format("sha256 -q '{}'", file).c_str(), "r")) {
+                char buf[80] = {};
+                if (fgets(buf, sizeof buf, p))
+                    got.assign(buf, strnlen(buf, 64));
+                pclose(p);
+            }
+            if (got != sha)
+                error = "checksum mismatch";
+        }
+        const int rc =
+            error.empty() ? std::system(std::format("pkg install -y '{}'", file).c_str()) : 1;
+        std::filesystem::remove(file);
+        if (!error.empty())
+            std::cerr << "dearsql: download failed: " << error << "\n";
+        return rc == 0 ? 0 : 1;
 #else
         std::filesystem::path target = CliCommand::executable();
 #ifdef __APPLE__

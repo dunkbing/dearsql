@@ -20,7 +20,7 @@
 
 - Database tools for coding agents (Claude Code, Codex, Gemini CLI, Cursor, any MCP client): schema search, read-only queries, query plans, index review, with every change approved by you ([below](#for-coding-agents))
 - SQLite, DuckDB, PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, MongoDB, Redis, Cassandra and more, plus S3-compatible object storage
-- Cross-platform: macOS (Metal), Linux (GTK4 + OpenGL), Windows (DirectX 11)
+- Cross-platform: macOS (Metal), Linux (GTK4 + OpenGL), Windows (DirectX 11), FreeBSD (GTK4 + OpenGL)
 - Schema browser, editable data grid, SQL editor with completion and syntax checks, charts, JSON view
 - Query plans (Explain / Analyze) with warnings for full scans, repeated scans, big sorts and bad estimates
 - The same agents in a chat tab inside the app
@@ -88,7 +88,7 @@ A connection is a saved name, a URL, or a SQLite/DuckDB/CSV file.
 
 ## Installation
 
-Download the latest release for macOS, Linux, and Windows from [GitHub Releases](https://github.com/dunkbing/dearsql/releases), or on macOS/Linux:
+Download the latest release for macOS, Linux, Windows and FreeBSD from [GitHub Releases](https://github.com/dunkbing/dearsql/releases), or on macOS/Linux:
 
 ```sh
 curl -fsSL https://dearsql.dev/install.sh | sh
@@ -101,6 +101,16 @@ yay -S dearsql
 # or
 paru -S dearsql
 ```
+
+### FreeBSD (14 or later, amd64)
+
+As root:
+
+```sh
+fetch https://github.com/dunkbing/dearsql/releases/latest/download/dearsql-freebsd-amd64.pkg
+pkg install ./dearsql-freebsd-amd64.pkg
+```
+
 ## Build instructions
 
 ```sh

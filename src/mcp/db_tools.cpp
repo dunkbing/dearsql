@@ -431,7 +431,8 @@ namespace mcp {
                        {{"type", "string"},
                         {"description",
                          "`dearsql connect` only: the name to save a new URL or file under "
-                         "(default: its host and database)."}}}},
+                         "(default: its host and database). Naming one saved earlier with tag "
+                         "agent updates it to the new URL, e.g. a moved SSH jump host."}}}},
                      {"connection"})});
         const json s3conn = {{"type", "string"},
                              {"description", "S3 connection name. Default: the selected or only "

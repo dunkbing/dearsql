@@ -9,6 +9,14 @@
 #include <filesystem>
 #include <format>
 
+namespace {
+    // names resolve case-insensitively, so PROD next to prod would open the wrong one
+    std::string lower(std::string s) {
+        std::ranges::transform(s, s.begin(), [](unsigned char c) { return std::tolower(c); });
+        return s;
+    }
+} // namespace
+
 CliConnections::~CliConnections() {
     for (auto& e : entries_) {
         if (e->conn)
@@ -85,12 +93,32 @@ std::string CliConnections::add(const std::string& spec, std::string& error) {
         const bool sameTunnel = !info.ssh.enabled ||
                                 (o.ssh.enabled && o.ssh.host == info.ssh.host &&
                                  o.ssh.port == info.ssh.port && o.ssh.username == info.ssh.username);
-        if (s->saved && sameTunnel && o.type == info.type && o.sslmode == info.sslmode &&
+        // credentials the url gives must match: a rotated password or key is a new entry,
+        // tried as given and then saved over the old one
+        const auto same = [](const std::string& given, const std::string& saved) {
+            return given.empty() || given == saved;
+        };
+        const bool sameCreds = same(info.password, o.password) &&
+                               (!info.ssh.enabled || (same(info.ssh.password, o.ssh.password) &&
+                                                      same(info.ssh.privateKeyPath,
+                                                           o.ssh.privateKeyPath)));
+        if (s->saved && sameTunnel && sameCreds && o.type == info.type &&
+            o.sslmode == info.sslmode &&
             o.sslCACertPath == info.sslCACertPath &&
             (info.path.empty() ? o.host == info.host && o.port == info.port &&
                                      o.database == info.database && o.username == info.username
                                : o.path == info.path))
             return o.name;
+    }
+    // e.g. a rotated password: lookups by name must reach this entry, not the saved one
+    const auto taken = [&](const std::string& n) {
+        return std::ranges::any_of(entries_,
+                                   [&](const auto& s) { return lower(s->info.name) == lower(n); });
+    };
+    if (taken(info.name)) {
+        const std::string base = info.name;
+        for (int i = 2; taken(info.name); ++i)
+            info.name = std::format("{} #{}", base, i);
     }
     auto e = std::make_unique<Entry>();
     e->info = std::move(info);
@@ -163,6 +191,39 @@ std::shared_ptr<const S3Client> CliConnections::s3(const std::string& name) {
     return nullptr;
 }
 
+// points the saved connection `target` at `from`'s server, keeping its id, name and labels
+std::string CliConnections::update(Entry& target, const DatabaseConnectionInfo& from,
+                                   std::string& error) {
+    AppState state;
+    if (!state.initialize()) {
+        error = "could not open ~/.dearsql/connections.db";
+        return "";
+    }
+    for (auto saved : state.getSavedConnections()) {
+        if (saved.connectionInfo.name != target.info.name ||
+            saved.connectionInfo.type == DatabaseType::S3)
+            continue;
+        const auto keep = saved.connectionInfo;
+        saved.connectionInfo = from;
+        saved.connectionInfo.name = keep.name;
+        saved.connectionInfo.envTag = keep.envTag;
+        saved.connectionInfo.color = keep.color;
+        saved.connectionInfo.readOnly = keep.readOnly;
+        saved.connectionInfo.showAllDatabases = keep.showAllDatabases;
+        if (!state.updateConnection(saved)) {
+            error = "could not update the connection";
+            return "";
+        }
+        // an open one still talks to the old server: the next call reopens it
+        target.conn.reset();
+        target.tunnel.reset();
+        target.info = saved.connectionInfo;
+        return "Updated '" + keep.name + "' to this connection's settings.";
+    }
+    error = "not saved: '" + target.info.name + "' is no longer in DearSQL";
+    return "";
+}
+
 std::string CliConnections::save(const std::string& name, const std::string& saveAs,
                                  std::string& error) {
     std::lock_guard lock(mutex_);
@@ -175,16 +236,17 @@ std::string CliConnections::save(const std::string& name, const std::string& sav
         return "";
     }
     if (!saveAs.empty() && saveAs != e->info.name) {
-        // names resolve case-insensitively, so PROD next to prod would open the wrong one
-        const auto lower = [](std::string s) {
-            std::ranges::transform(s, s.begin(), [](unsigned char c) { return std::tolower(c); });
-            return s;
-        };
         for (const auto& other : entries_) {
-            if (other.get() != e && lower(other->info.name) == lower(saveAs)) {
-                error = "not saved: '" + other->info.name + "' is already a connection";
+            if (other.get() == e || lower(other->info.name) != lower(saveAs))
+                continue;
+            // only ones the cli or an agent saved: anything else is the user's to edit
+            if (!other->saved || other->info.envTag != "agent") {
+                error = "not saved: '" + other->info.name +
+                        "' is already a connection; only ones tagged agent can be updated "
+                        "from here, edit it in DearSQL";
                 return "";
             }
+            return update(*other, e->info, error);
         }
     }
     AppState state;

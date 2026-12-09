@@ -12,6 +12,7 @@
 #include "imshell/menu.hpp"
 #include "imshell/select.hpp"
 #include "imshell/spinner.hpp"
+#include "license/license_manager.hpp"
 #include "themes.hpp"
 #include "ui/env_tag.hpp"
 #include "utils/file_dialog.hpp"
@@ -447,7 +448,10 @@ void ConnectionDialog::startConnect() {
     }
 
     if (editingConnectionId_ == -1 && app_ && !app_->canAddConnection()) {
-        setStatus("Connection limit reached (free tier: 3). Activate a license to add more.", true);
+        setStatus(std::format("Connection limit reached (free tier: {}). Activate a license to "
+                              "add more.",
+                              kFreeConnectionLimit),
+                  true);
         return;
     }
 

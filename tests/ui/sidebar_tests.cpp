@@ -7,6 +7,7 @@
 #include "ui/connection_dialog.hpp"
 #include "ui/input_dialog.hpp"
 #include "ui/settings_dialog.hpp"
+#include <cstdlib>
 #include <format>
 
 // helper function to create a test database
@@ -78,6 +79,68 @@ void RegisterSidebarTests(ImGuiTestEngine* engine) {
         ctx->ItemClick("**/Cancel##conn");
         ctx->Yield(2);
         IM_CHECK(!ConnectionDialog::instance().isOpen());
+    };
+
+    // editing an open ssh connection shows and saves the remote server, not the tunnel's local
+    // end (#150). needs the ssh test server from scripts/run-tests
+    t = IM_REGISTER_TEST(engine, "Sidebar", "Edit keeps the SSH remote host");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        const char* sshHost = std::getenv("DEARSQL_TEST_SSH_HOST");
+        const char* sshPass = std::getenv("DEARSQL_TEST_SSH_PASSWORD");
+        const char* pgHost = std::getenv("DEARSQL_TEST_SSH_PG_REMOTE_HOST");
+        if (!sshHost || !sshPass || !pgHost) {
+            ctx->LogInfo("skipped: DEARSQL_TEST_SSH_* not set");
+            return;
+        }
+        auto& app = Application::getInstance();
+        DatabaseConnectionInfo info;
+        const auto env = [](const char* name, const char* fallback) {
+            const char* v = std::getenv(name);
+            return std::string(v ? v : fallback);
+        };
+        info.name = "ssh_edit_test";
+        info.type = DatabaseType::POSTGRESQL;
+        info.host = pgHost;
+        info.port = 5432;
+        info.database = "postgres";
+        info.username = "postgres";
+        info.password = env("DEARSQL_TEST_PG_PASSWORD", "postgres");
+        info.sslmode = SslMode::Disable;
+        info.ssh.enabled = true;
+        info.ssh.host = sshHost;
+        info.ssh.port = std::stoi(env("DEARSQL_TEST_SSH_PORT", "22"));
+        info.ssh.username = env("DEARSQL_TEST_SSH_USER", "testuser");
+        info.ssh.authMethod = SSHAuthMethod::Password;
+        info.ssh.password = sshPass;
+        SavedConnection saved;
+        saved.connectionInfo = info;
+        saved.workspaceId = app.getCurrentWorkspaceId();
+        const int id = app.saveConnection(saved);
+        IM_CHECK_SILENT(id > 0);
+        auto db = DatabaseFactory::createDatabase(info);
+        db->setConnectionId(id);
+        IM_CHECK_SILENT(db->connect().first);
+        app.addDatabase(db);
+        IM_CHECK_STR_EQ(db->getConnectionInfo().host.c_str(), "127.0.0.1"); // through the tunnel
+
+        ConnectionDialog::instance().showEdit(&app, db);
+        ctx->Yield(5);
+        ctx->SetRef("//$FOCUSED");
+        ctx->ItemClick("**/Update##conn");
+        for (int i = 0; i < 600 && ConnectionDialog::instance().isOpen(); ++i)
+            ctx->Yield();
+        IM_CHECK(!ConnectionDialog::instance().isOpen());
+        for (const auto& c : app.getAppState()->getSavedConnections())
+            if (c.id == id) {
+                IM_CHECK_STR_EQ(c.connectionInfo.host.c_str(), pgHost);
+                IM_CHECK_EQ(c.connectionInfo.port, 5432);
+            }
+
+        app.getAppState()->deleteConnection(id);
+        for (const auto& d : std::vector(app.getDatabases()))
+            if (d->getConnectionId() == id)
+                app.removeDatabase(d);
+        ctx->Yield(2);
     };
 
     // test: sidebar shows database connections

@@ -178,7 +178,7 @@ void ConnectionDialog::showEdit(Application* app, std::shared_ptr<DatabaseInterf
     editingDb_ = db;
     editingConnectionId_ = db->getConnectionId();
     resetForm();
-    populateForm(db->getConnectionInfo());
+    populateForm(db->savedConnectionInfo());
     knownTags_ = collectExistingTags();
     open_ = true;
     pendingOpen_ = true;

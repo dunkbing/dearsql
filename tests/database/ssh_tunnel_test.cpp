@@ -190,6 +190,12 @@ TEST_F(SSHTunnelTest, TunnelWithPasswordConnectsToPostgres) {
     ASSERT_FALSE(result.empty());
     EXPECT_EQ(result[0].tableData[0][0], "1");
 
+    // the live info points at the tunnel; what is edited and saved keeps the remote server
+    EXPECT_EQ(database->getConnectionInfo().host, "127.0.0.1");
+    EXPECT_NE(database->getConnectionInfo().port, config.pgRemotePort);
+    EXPECT_EQ(database->savedConnectionInfo().host, config.pgRemoteHost);
+    EXPECT_EQ(database->savedConnectionInfo().port, config.pgRemotePort);
+
     database->disconnect();
 }
 

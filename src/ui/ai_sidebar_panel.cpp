@@ -668,19 +668,23 @@ namespace {
         const auto db = connectionNamed(name);
         if (!db)
             return {false, name + " no longer exists"};
-        auto info = db->getConnectionInfo();
-        if (!isAgentTag(info.envTag)) // retagged while the question was up
+        auto live = db->getConnectionInfo();
+        if (!isAgentTag(live.envTag)) // retagged while the question was up
             return {false, name + " is no longer tagged agent"};
-        info.name = newName;
-        info.envTag = tag;
-        info.color = color;
+        // saved with the remote host; the live one keeps the tunnel's local end
+        auto info = db->savedConnectionInfo();
+        for (auto* i : {&info, &live}) {
+            i->name = newName;
+            i->envTag = tag;
+            i->color = color;
+        }
         SavedConnection conn;
         conn.id = db->getConnectionId();
         conn.connectionInfo = info;
         conn.workspaceId = app.getCurrentWorkspaceId();
         if (!app.getAppState()->updateConnection(conn))
             return {false, "DearSQL could not save the change"};
-        db->setConnectionInfo(info);
+        db->setConnectionInfo(live);
         return {true, newName};
     }
 

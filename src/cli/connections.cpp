@@ -206,6 +206,11 @@ std::string CliConnections::save(const std::string& name, const std::string& sav
     }
     SavedConnection conn;
     conn.connectionInfo = e->info;
+    // labelled like add_connection's: grouped in the sidebar and the agent's to manage
+    if (conn.connectionInfo.envTag.empty())
+        conn.connectionInfo.envTag = "agent";
+    if (conn.connectionInfo.color.empty())
+        conn.connectionInfo.color = "purple";
     if (!saveAs.empty())
         conn.connectionInfo.name = saveAs;
     conn.workspaceId = workspace;

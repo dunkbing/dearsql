@@ -1,6 +1,10 @@
+#include "app_state.hpp"
 #include "cli/connections.hpp"
 #include "database/connection_url.hpp"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 
 TEST(ConnectionUrlTest, ParsesPostgresqlBasic) {
@@ -425,4 +429,40 @@ TEST(ConnectionUrlTest, TunnelledUrlNeverReusesAnotherTunnel) {
     // and one naming the saved tunnel finds that
     conns.add(plain + "?dearsql_ssh=me@bastion:22&dearsql_ssh_key=/k", error);
     EXPECT_EQ(conns.entries().size(), 2u);
+}
+
+// in a child process: AppState caches the master key per process, which the
+// credential migration test needs to own
+TEST(ConnectionUrlTest, ConnectSavesWithTheAgentTag) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            namespace fs = std::filesystem;
+            const fs::path home = fs::temp_directory_path() / "dearsql_cli_save_test";
+            fs::remove_all(home);
+            fs::create_directories(home / ".dearsql");
+            setenv("HOME", home.c_str(), 1);
+            const std::string db = (home / "t.db").string();
+            std::ofstream(db).close();
+
+            CliConnections conns;
+            std::string error;
+            const auto name = conns.add(db, error);
+            conns.save(name, "", error);
+            AppState state;
+            int code = 2;
+            if (error.empty() && state.initialize()) {
+                code = 3;
+                for (const auto& c : state.getSavedConnections()) {
+                    if (c.connectionInfo.name == name)
+                        code = c.connectionInfo.envTag == "agent" &&
+                                       c.connectionInfo.color == "purple"
+                                   ? 0
+                                   : 4;
+                }
+            }
+            fs::remove_all(home);
+            std::exit(code);
+        },
+        ::testing::ExitedWithCode(0), "");
 }

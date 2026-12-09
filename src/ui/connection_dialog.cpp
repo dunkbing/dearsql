@@ -473,11 +473,14 @@ void ConnectionDialog::startConnect() {
             return;
         }
         // a ~/.ssh/config alias may supply these; the tunnel fills them in
+        // read only when a field is blank: it is file io on the ui thread
         SSHHostEntry alias;
-        for (auto& e : parseSSHConfig()) {
-            if (e.alias == sshHostBuf_) {
-                alias = std::move(e);
-                break;
+        if (sshUsernameBuf_[0] == '\0' || (sshAuthIdx_ == 1 && sshKeyPathBuf_[0] == '\0')) {
+            for (auto& e : parseSSHConfig()) {
+                if (e.alias == sshHostBuf_) {
+                    alias = std::move(e);
+                    break;
+                }
             }
         }
         if (sshUsernameBuf_[0] == '\0' && alias.user.empty()) {

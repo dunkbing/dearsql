@@ -57,10 +57,13 @@ std::string CliConnections::add(const std::string& spec, std::string& error) {
         // sqlite://relative.db: pin it to this folder, it may be saved
         if (!info.path.empty() && info.path != ":memory:")
             info.path = std::filesystem::absolute(info.path).string();
-        if (info.name.empty())
+        if (info.name.empty()) {
             info.name = info.host.empty()
                             ? spec
                             : info.host + (info.database.empty() ? "" : "/" + info.database);
+            if (info.ssh.enabled && !info.host.empty()) // not the same host:port reached directly
+                info.name += " via " + info.ssh.host;
+        }
     } else if (std::filesystem::exists(spec)) {
         const auto ext = std::filesystem::path(spec).extension().string();
         info.type = (ext == ".duckdb" || ext == ".ddb" || dearsql::isCsvPath(spec))

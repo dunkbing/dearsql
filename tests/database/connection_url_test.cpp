@@ -410,7 +410,11 @@ TEST(ConnectionUrlTest, TunnelledUrlNeverReusesAnotherTunnel) {
     conns.entries().front()->saved = true; // as if saved in the app, without a tunnel
 
     // same host:port behind a bastion is another database: not the saved one
-    ASSERT_FALSE(conns.add(plain + "?dearsql_ssh=me@bastion", error).empty()) << error;
+    const auto tunnelled = conns.add(plain + "?dearsql_ssh=me@bastion", error);
+    ASSERT_FALSE(tunnelled.empty()) << error;
+    // the name it returns must lead to the tunnel, not the saved direct one (open() finds by name)
+    ASSERT_NE(conns.find(tunnelled), nullptr);
+    EXPECT_TRUE(conns.find(tunnelled)->info.ssh.enabled);
     ASSERT_EQ(conns.entries().size(), 2u);
     EXPECT_TRUE(conns.entries().back()->info.ssh.enabled);
 

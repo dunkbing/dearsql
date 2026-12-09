@@ -29,9 +29,12 @@ install -m 755 "$BUILD_DIR/dearsql" "$STAGE/usr/local/bin/dearsql"
 install -m 644 "$ROOT_DIR/packaging/$ID.desktop" "$STAGE/usr/local/share/applications/$ID.desktop"
 install -m 644 "$ROOT_DIR/assets/appicon.png" "$STAGE/usr/local/share/icons/hicolor/256x256/apps/$ID.png"
 
-# dependencies: the package of every shared library the binary links (base libraries have none)
+# dependencies: the package of each shared library the binary links directly (NEEDED; base
+# libraries have none). not ldd's whole list: gtk's own dependencies come with gtk's package
 deps=""
-for lib in $(ldd "$BUILD_DIR/dearsql" | awk '/=>/ {print $3}'); do
+for need in $(readelf -d "$BUILD_DIR/dearsql" | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+    lib=$(ldd "$BUILD_DIR/dearsql" | awk -v n="$need" '$1 == n {print $3}')
+    [[ -n "$lib" ]] || continue
     origin=$(pkg which -qo "$lib" 2>/dev/null) || continue
     [[ -n "$origin" ]] || continue
     name=$(pkg query '%n' "$origin")

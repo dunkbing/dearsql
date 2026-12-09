@@ -115,6 +115,11 @@ project(dearsql)
 if(UNIX AND NOT APPLE AND NOT ANDROID)
     set(LINUX TRUE)
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    # the base clang's libc++ keeps std::jthread and stop_token behind this flag
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+    add_link_options(-fexperimental-library)
+endif()
 
 # match vcpkg x64-windows-static triplet
 if(WIN32)
@@ -198,7 +203,7 @@ if(APPLE AND NOT IOS)
 elseif(WIN32)
     include(cmake/WinSparkle.cmake)
 endif()
-if(NOT IOS AND NOT ANDROID)
+if(NOT IOS AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "FreeBSD") # it swaps appimages on unix
     set(IMSHELL_UPDATER ON CACHE BOOL "" FORCE)
 endif()
 # ui toolkit: themes, widgets, embedded fonts and images (own repo)

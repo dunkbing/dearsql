@@ -53,6 +53,7 @@ WixToolset.*.dll
 *.wixobj
 
 SECRETS
+dist/
 build-ios/
 *.provisionprofile
 build-ios-device/

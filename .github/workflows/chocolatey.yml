@@ -1,0 +1,39 @@
+name: Publish to Chocolatey
+
+# a release made public (`gh release edit --draft=false`) pushes the new version to the
+# chocolatey community feed, where it waits for moderation. needs the CHOCOLATEY_API_KEY secret
+# (chocolatey.org account → API key) and the CHOCOLATEY_OWNER variable (that account's name)
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, e.g. v0.8.7
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  chocolatey:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            packaging/chocolatey
+            scripts/package-chocolatey
+
+      - name: Pack
+        shell: bash
+        env:
+          CHOCOLATEY_OWNER: ${{ vars.CHOCOLATEY_OWNER }}
+        run: ./scripts/package-chocolatey "${{ inputs.tag || github.event.release.tag_name }}"
+
+      - name: Push
+        shell: bash
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: choco push dist/chocolatey/*.nupkg --source https://push.chocolatey.org/ --api-key "$CHOCOLATEY_API_KEY"

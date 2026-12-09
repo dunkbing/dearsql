@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# packs dist/chocolatey/dearsql.<version>.nupkg (needs choco, so windows) for a published
+# release: the installers' checksums come from the release itself
+#   CHOCOLATEY_OWNER=<chocolatey user> scripts/package-chocolatey v0.8.7
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TAG="$1"
+VERSION="${TAG#v}"
+OWNER="${CHOCOLATEY_OWNER:?set CHOCOLATEY_OWNER to the chocolatey account that owns the package}"
+OUT="$ROOT_DIR/dist/chocolatey"
+
+sha() {
+    curl -fsSL "https://github.com/dunkbing/dearsql/releases/download/$TAG/DearSQL-$1-setup.exe" |
+        { sha256sum 2>/dev/null || shasum -a 256; } | cut -d" " -f1
+}
+X64=$(sha x64)
+ARM64=$(sha arm64)
+
+rm -rf "$OUT" && mkdir -p "$OUT"
+cp -R "$ROOT_DIR/packaging/chocolatey/." "$OUT/"
+sed -i.bak -e "s/__VERSION__/$VERSION/" -e "s/__OWNER__/$OWNER/" "$OUT/dearsql.nuspec"
+sed -i.bak -e "s/__SHA256_X64__/$X64/" -e "s/__SHA256_ARM64__/$ARM64/" "$OUT/tools/chocolateyinstall.ps1"
+rm -f "$OUT"/*.bak "$OUT"/tools/*.bak
+
+(cd "$OUT" && choco pack dearsql.nuspec --out "$OUT")
+ls "$OUT"/*.nupkg

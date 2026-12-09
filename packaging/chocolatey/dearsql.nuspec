@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the chocolatey package. scripts/package-chocolatey fills in __VERSION__, __OWNER__ and the
+     installer checksums, then packs it; .github/workflows/chocolatey.yml pushes it -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>dearsql</id>
+    <version>__VERSION__</version>
+    <packageSourceUrl>https://github.com/dunkbing/dearsql/tree/main/packaging/chocolatey</packageSourceUrl>
+    <owners>__OWNER__</owners>
+    <title>DearSQL</title>
+    <authors>DearSQL</authors>
+    <projectUrl>https://dearsql.dev</projectUrl>
+    <iconUrl>https://dearsql.dev/appicon.png</iconUrl>
+    <licenseUrl>https://github.com/dunkbing/dearsql/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/dunkbing/dearsql</projectSourceUrl>
+    <docsUrl>https://dearsql.dev/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/dunkbing/dearsql/issues</bugTrackerUrl>
+    <tags>dearsql sql database client gui postgresql mysql mariadb sqlite duckdb mongodb redis sqlserver oracle mcp</tags>
+    <summary>A fast, native SQL client, with database tools for coding agents.</summary>
+    <description><![CDATA[DearSQL is a native desktop client for SQLite, DuckDB, PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQL Server, Oracle, Cassandra and S3-compatible storage.
+
+- Browse, edit and query data, with a schema-aware SQL editor, query plans and charts
+- SSH tunnels and TLS on every server connection
+- `dearsql --tui`, `dearsql --mcp` and one-shot commands for terminals and coding agents
+
+The package installs DearSQL for the current user. The app also updates itself; `choco upgrade dearsql` works as well.]]></description>
+    <releaseNotes>https://dearsql.dev/changelog</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

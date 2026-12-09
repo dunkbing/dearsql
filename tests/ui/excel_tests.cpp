@@ -3,12 +3,14 @@
 #include "database/file_database.hpp"
 #include "imgui_te_context.h"
 #include "imgui_te_engine.h"
+#include "license/license_manager.hpp"
 #include "ui/tab_manager.hpp"
 #include "utils/xlsx.hpp"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <fstream>
 
 void RegisterExcelTests(ImGuiTestEngine* engine) {
     // a workbook opens like a database file: a connection, its sheets as tables, rows in
@@ -128,5 +130,58 @@ void RegisterExcelTests(ImGuiTestEngine* engine) {
         app.removeDatabase(db);
         ctx->Yield();
         std::filesystem::remove(path);
+    };
+
+    // at the free tier's limit a database file can't open: an alert says so, no connection is
+    // added. a csv still opens in its editor
+    t = IM_REGISTER_TEST(engine, "Excel", "Opening a file at the connection limit");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        auto& app = Application::getInstance();
+        if (LicenseManager::instance().hasValidLicense())
+            return; // no limit to reach
+        const auto dir = std::filesystem::temp_directory_path() /
+                         std::format("dearsql_ui_limit_{}",
+                                     std::chrono::steady_clock::now().time_since_epoch().count());
+        std::filesystem::create_directories(dir);
+        std::vector<std::shared_ptr<DatabaseInterface>> padding;
+        while (app.getDatabases().size() < kFreeConnectionLimit) {
+            DatabaseConnectionInfo info;
+            info.type = DatabaseType::SQLITE;
+            info.path = (dir / std::format("pad{}.sqlite", padding.size())).string();
+            info.name = std::format("pad{}", padding.size());
+            padding.push_back(DatabaseFactory::createDatabase(info));
+            app.addDatabase(padding.back());
+        }
+        const auto count = app.getDatabases().size();
+
+        const auto book = (dir / "book.xlsx").string();
+        {
+            xlsx::Writer w(book);
+            w.beginSheet("s", {"id"}, {"integer"});
+            w.addRow({"1"});
+            std::string error;
+            IM_CHECK_SILENT(w.save(error));
+        }
+        app.openFile(book);
+        ctx->Yield(3);
+        IM_CHECK_EQ(app.getDatabases().size(), count);
+        IM_CHECK(ctx->ItemExists("//Connection Limit Reached###imshell_alert/OK"));
+        ctx->ItemClick("//Connection Limit Reached###imshell_alert/OK");
+        ctx->Yield(3);
+
+        const auto csv = (dir / "rows.csv").string();
+        { std::ofstream(csv) << "a,b\n1,2\n"; }
+        auto* tabs = app.getTabManager();
+        const auto before = tabs->getTabs().size();
+        app.openFile(csv);
+        ctx->Yield(3);
+        IM_CHECK(!ctx->ItemExists("//Connection Limit Reached###imshell_alert/OK"));
+        IM_CHECK_EQ(tabs->getTabs().size(), before + 1);
+        tabs->closeTab(tabs->getTabs().back()->getId());
+
+        for (const auto& d : padding)
+            app.removeDatabase(d);
+        ctx->Yield();
+        std::filesystem::remove_all(dir);
     };
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nlohmann/json_fwd.hpp>
+#include <optional>
 #include <string>
 
 // the `dearsql` shell command: a symlink on PATH to this executable, so
@@ -17,5 +19,14 @@ namespace CliCommand {
     // creates (or repoints) the link, asking for an admin password on macOS when
     // /usr/local/bin is not writable. "" on success, else the error
     std::string install();
+
+    // a release asset in the update manifest: its path on github.com and its sha256
+    struct Asset {
+        std::string path;
+        std::string sha256;
+    };
+    // downloads[key] of /api/version.json, only if its url is on https://github.com/ and its
+    // sha256 is 64 lowercase hex digits (what `sha256 -q` prints); else nullopt
+    std::optional<Asset> releaseAsset(const nlohmann::json& manifest, const std::string& key);
 
 } // namespace CliCommand

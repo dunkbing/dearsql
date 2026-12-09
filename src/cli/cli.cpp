@@ -210,10 +210,10 @@ or let it run commands:
         const std::string setup = std::string(temp ? temp : ".") + "\\" + kSetup;
         {
             std::ofstream out(setup, std::ios::binary);
-            error = httpGet(
-                "github.com",
-                std::format("/dunkbing/dearsql/releases/download/v{}/{}", latest, kSetup),
-                [&](const char* d, size_t n) { out.write(d, std::streamsize(n)); });
+            error =
+                httpGet("github.com",
+                        std::format("/dunkbing/dearsql/releases/download/v{}/{}", latest, kSetup),
+                        [&](const char* d, size_t n) { out.write(d, std::streamsize(n)); });
             if (error.empty() && !out)
                 error = "could not write " + setup;
         }
@@ -234,11 +234,8 @@ or let it run commands:
                          "https://dearsql.dev\n";
             return 1;
         }
-        const auto downloads = json.value("downloads", nlohmann::json::object());
-        const auto asset = downloads.value("freebsd-amd64", nlohmann::json::object());
-        const std::string url = asset.value("url", ""), sha = asset.value("sha256", "");
-        const std::string prefix = "https://github.com/";
-        if (!url.starts_with(prefix) || sha.size() != 64) {
+        const auto asset = CliCommand::releaseAsset(json, "freebsd-amd64");
+        if (!asset) {
             std::cerr << "dearsql: " << latest << " isn't out for FreeBSD yet\n";
             return 1;
         }
@@ -253,7 +250,7 @@ or let it run commands:
             std::cerr << "dearsql: could not create a temporary file\n";
             return 1;
         }
-        error = httpGet("github.com", url.substr(prefix.size() - 1),
+        error = httpGet("github.com", asset->path,
                         [&](const char* d, size_t n) { (void)!write(fd, d, n); });
         close(fd);
         std::string got;
@@ -264,7 +261,7 @@ or let it run commands:
                     got.assign(buf, strnlen(buf, 64));
                 pclose(p);
             }
-            if (got != sha)
+            if (got != asset->sha256)
                 error = "checksum mismatch";
         }
         const int rc =

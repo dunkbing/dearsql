@@ -424,7 +424,9 @@ namespace mcp {
                      "database file path (the `dearsql connect` command also saves it).",
                      {{"connection",
                        {{"type", "string"},
-                        {"description", "A saved connection's name, a URL or a file path."}}},
+                        {"description", "A saved connection's name, a URL or a file path. "
+                                        "Through an SSH jump host: append "
+                                        "?ssh=user@bastion:22&ssh_key=~/.ssh/id_ed25519 to the URL."}}},
                       {"saveAs",
                        {{"type", "string"},
                         {"description",
@@ -541,7 +543,9 @@ namespace mcp {
                         {{"url",
                           {{"type", "string"},
                            {"description", "Connection URL (postgres://user:pass@host:5432/db, "
-                                           "mysql://, ...) or a SQLite/DuckDB/CSV file path"}}},
+                                           "mysql://, ...) or a SQLite/DuckDB/CSV file path. "
+                                           "Through an SSH jump host: add ?ssh=user@bastion:22 "
+                                           "and ssh_key=<private key path> (or ssh_password)"}}},
                          {"name", {{"type", "string"}, {"description", "Optional display name"}}},
                          {"tag", tag},
                          {"color", {{"type", "string"},

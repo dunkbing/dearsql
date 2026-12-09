@@ -10,7 +10,7 @@ DearSQL is the user's SQL client. Its saved connections (credentials encrypted, 
 ## Setup
 
 - MCP tools present (`search_schema`, `run_query`, ...): use them.
-- Otherwise run `dearsql tools` once. It lists every command with its flags. `-c <connection>` takes a saved name, a URL or a database file; `-d <database>` picks the database (`db.schema` on PostgreSQL and SQL Server).
+- Otherwise run `dearsql tools` once. It lists every command with its flags. `-c <connection>` takes a saved name, a URL or a database file; `-d <database>` picks the database (`db.schema` on PostgreSQL and SQL Server). A database behind an SSH jump host: add `?ssh=user@bastion:22&ssh_key=~/.ssh/id_ed25519` (or `ssh_password=`) to the URL.
 - `dearsql: command not found`: ask the user to install it (DearSQL → Settings → Command Line → Install 'dearsql' Command, or `curl -fsSL https://dearsql.dev/install.sh | sh`). Don't hunt for credentials elsewhere.
 
 ## Finding your way

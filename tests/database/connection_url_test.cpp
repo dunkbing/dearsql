@@ -364,3 +364,34 @@ TEST(ConnectionUrlTest, CompatibleEngines) {
                   DatabaseType::COCKROACHDB);
     }
 }
+
+TEST(ConnectionUrlTest, SshJumpHost) {
+    auto r = parseConnectionUrl(
+        "postgres://u:p@db.internal:5432/app?sslmode=require&ssh=deploy%40ops@bastion:2222"
+        "&ssh_key=~/.ssh/id_ed25519&ssh_password=phrase");
+    ASSERT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.info.host, "db.internal");
+    EXPECT_EQ(r.info.sslmode, SslMode::Require);
+    EXPECT_TRUE(r.info.ssh.enabled);
+    EXPECT_EQ(r.info.ssh.username, "deploy@ops");
+    EXPECT_EQ(r.info.ssh.host, "bastion");
+    EXPECT_EQ(r.info.ssh.port, 2222);
+    EXPECT_EQ(r.info.ssh.authMethod, SSHAuthMethod::PrivateKey);
+    EXPECT_EQ(r.info.ssh.privateKeyPath, "~/.ssh/id_ed25519");
+    EXPECT_EQ(r.info.ssh.password, "phrase");
+
+    auto alias = parseConnectionUrl("mysql://root@10.0.0.5/shop?ssh=prod-jump");
+    ASSERT_TRUE(alias.ok) << alias.error;
+    EXPECT_EQ(alias.info.ssh.host, "prod-jump");
+    EXPECT_EQ(alias.info.ssh.port, 22);
+    EXPECT_EQ(alias.info.ssh.authMethod, SSHAuthMethod::Password);
+
+    auto v6 = parseConnectionUrl("postgres://h/db?ssh=me@[::1]:2200");
+    ASSERT_TRUE(v6.ok) << v6.error;
+    EXPECT_EQ(v6.info.ssh.host, "::1");
+    EXPECT_EQ(v6.info.ssh.port, 2200);
+
+    EXPECT_FALSE(parseConnectionUrl("postgres://h/db?ssh=b:notaport").ok);
+    EXPECT_FALSE(parseConnectionUrl("postgres://h/db?ssh=").ok);
+    EXPECT_FALSE(parseConnectionUrl("postgres://h/db").info.ssh.enabled);
+}

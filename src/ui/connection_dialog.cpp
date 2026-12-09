@@ -419,6 +419,17 @@ void ConnectionDialog::applyUrlToForm() {
 
     sslModeIdx_ = sslIndexForMode(info.type, info.sslmode);
     copyToBuf(sslCACertPathBuf_, sizeof(sslCACertPathBuf_), info.sslCACertPath);
+
+    // the url never carries the form's ssh, so only a pasted ?ssh= changes it
+    if (info.ssh.enabled) {
+        sshEnabled_ = true;
+        copyToBuf(sshHostBuf_, sizeof(sshHostBuf_), info.ssh.host);
+        copyToBuf(sshPortBuf_, sizeof(sshPortBuf_), std::to_string(info.ssh.port));
+        copyToBuf(sshUsernameBuf_, sizeof(sshUsernameBuf_), info.ssh.username);
+        sshAuthIdx_ = info.ssh.authMethod == SSHAuthMethod::PrivateKey ? 1 : 0;
+        copyToBuf(sshKeyPathBuf_, sizeof(sshKeyPathBuf_), info.ssh.privateKeyPath);
+        copyToBuf(sshPasswordBuf_, sizeof(sshPasswordBuf_), info.ssh.password);
+    }
 }
 
 void ConnectionDialog::setStatus(const std::string& text, bool isError) {

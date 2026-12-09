@@ -28,7 +28,7 @@ namespace {
     // fds must not leak into children spawned on other threads (ssh tunnel, acp agent),
     // or this pipe never reaches EOF while they live
     bool makeCloexecPipe(int fds[2]) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
         return pipe2(fds, O_CLOEXEC) == 0;
 #else
         // ponytail: macOS has no pipe2; a fork on another thread between pipe() and

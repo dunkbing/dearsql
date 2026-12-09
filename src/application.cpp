@@ -116,12 +116,12 @@ bool Application::initialize() {
     config.width = 1600;
     config.height = 1000;
     config.titleBar = true; // ui/title_bar.cpp, beside the os window buttons
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__)) || defined(__FreeBSD__)
     config.titleBarHeight = 36; // points (gtk: logical pixels); elsewhere the platform's own
 #endif
     if (!shell_.create(config, *this))
         return false;
-#ifndef __linux__
+#if !defined(__linux__) && !defined(__FreeBSD__)
     window = shell_.glfwWindow();
 #endif
 #endif
@@ -199,7 +199,7 @@ bool Application::initialize() {
     spdlog::info("Application initialized successfully (with Metal backend)");
 #elif defined(__ANDROID__)
     spdlog::info("Application initialized successfully (with OpenGL ES backend)");
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__FreeBSD__)
     spdlog::info("Application initialized successfully (with GTK4 + OpenGL backend)");
 #elif defined(_WIN32)
     spdlog::info("Application initialized successfully (with DirectX 11 backend)");
@@ -283,7 +283,7 @@ void Application::cleanup() {
     MarkdownText::shutdown(); // its textures need the backend
 
     shell_.destroy(); // backends, imgui context, window
-#if !defined(DEARSQL_MOBILE) && !defined(__linux__)
+#if !defined(DEARSQL_MOBILE) && !defined(__linux__) && !defined(__FreeBSD__)
     window = nullptr;
 #endif
 

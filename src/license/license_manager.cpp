@@ -57,6 +57,10 @@ std::string LicenseManager::getInstanceId() const {
         std::getline(f, machineId);
         f.close();
     }
+#elif defined(__FreeBSD__)
+    std::ifstream f("/etc/hostid");
+    if (f.is_open())
+        std::getline(f, machineId);
 #elif __APPLE__
     // Use system_profiler on macOS
     FILE* pipe = popen(

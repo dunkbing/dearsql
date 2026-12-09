@@ -163,6 +163,39 @@ std::shared_ptr<const S3Client> CliConnections::s3(const std::string& name) {
     return nullptr;
 }
 
+// points the saved connection `target` at `from`'s server, keeping its id, name and labels
+std::string CliConnections::update(Entry& target, const DatabaseConnectionInfo& from,
+                                   std::string& error) {
+    AppState state;
+    if (!state.initialize()) {
+        error = "could not open ~/.dearsql/connections.db";
+        return "";
+    }
+    for (auto saved : state.getSavedConnections()) {
+        if (saved.connectionInfo.name != target.info.name ||
+            saved.connectionInfo.type == DatabaseType::S3)
+            continue;
+        const auto keep = saved.connectionInfo;
+        saved.connectionInfo = from;
+        saved.connectionInfo.name = keep.name;
+        saved.connectionInfo.envTag = keep.envTag;
+        saved.connectionInfo.color = keep.color;
+        saved.connectionInfo.readOnly = keep.readOnly;
+        saved.connectionInfo.showAllDatabases = keep.showAllDatabases;
+        if (!state.updateConnection(saved)) {
+            error = "could not update the connection";
+            return "";
+        }
+        // an open one still talks to the old server: the next call reopens it
+        target.conn.reset();
+        target.tunnel.reset();
+        target.info = saved.connectionInfo;
+        return "Updated '" + keep.name + "' to this connection's settings.";
+    }
+    error = "not saved: '" + target.info.name + "' is no longer in DearSQL";
+    return "";
+}
+
 std::string CliConnections::save(const std::string& name, const std::string& saveAs,
                                  std::string& error) {
     std::lock_guard lock(mutex_);
@@ -181,10 +214,16 @@ std::string CliConnections::save(const std::string& name, const std::string& sav
             return s;
         };
         for (const auto& other : entries_) {
-            if (other.get() != e && lower(other->info.name) == lower(saveAs)) {
-                error = "not saved: '" + other->info.name + "' is already a connection";
+            if (other.get() == e || lower(other->info.name) != lower(saveAs))
+                continue;
+            // only ones the cli or an agent saved: anything else is the user's to edit
+            if (!other->saved || other->info.envTag != "agent") {
+                error = "not saved: '" + other->info.name +
+                        "' is already a connection; only ones tagged agent can be updated "
+                        "from here, edit it in DearSQL";
                 return "";
             }
+            return update(*other, e->info, error);
         }
     }
     AppState state;

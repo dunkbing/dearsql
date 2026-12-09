@@ -466,3 +466,63 @@ TEST(ConnectionUrlTest, ConnectSavesWithTheAgentTag) {
         },
         ::testing::ExitedWithCode(0), "");
 }
+
+// issue 144: --save-as with the name of one the cli saved points it at the new server
+TEST(ConnectionUrlTest, SaveAsUpdatesAnAgentConnection) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            namespace fs = std::filesystem;
+            const fs::path home = fs::temp_directory_path() / "dearsql_cli_update_test";
+            fs::remove_all(home);
+            fs::create_directories(home / ".dearsql");
+            setenv("HOME", home.c_str(), 1);
+            const std::string oldDb = (home / "old.db").string();
+            const std::string newDb = (home / "new.db").string();
+            std::ofstream(oldDb).close();
+            std::ofstream(newDb).close();
+            const auto pathOf = [](const std::string& name) {
+                AppState state;
+                state.initialize();
+                for (const auto& c : state.getSavedConnections())
+                    if (c.connectionInfo.name == name)
+                        return c.connectionInfo.path;
+                return std::string{};
+            };
+            int code = 0;
+            {
+                CliConnections conns;
+                std::string error;
+                conns.save(conns.add(oldDb, error), "db", error);
+                if (!error.empty() || pathOf("db") != oldDb)
+                    code = 2;
+            }
+            {
+                // a new process: "db" is loaded as saved, the new file is just added
+                CliConnections conns;
+                std::string error;
+                conns.loadSaved(error);
+                const auto note = conns.save(conns.add(newDb, error), "db", error);
+                if (code == 0 && (!error.empty() || note.find("Updated") == std::string::npos ||
+                                  pathOf("db") != newDb || conns.find("db")->info.path != newDb))
+                    code = 3;
+            }
+            {
+                // the user's own (retagged) connection is left alone
+                AppState state;
+                state.initialize();
+                for (const auto& c : state.getSavedConnections())
+                    if (c.connectionInfo.name == "db")
+                        state.updateConnectionEnvTag(c.id, "prod");
+                CliConnections conns;
+                std::string error;
+                conns.loadSaved(error);
+                conns.save(conns.add(oldDb, error), "db", error);
+                if (code == 0 && (error.empty() || pathOf("db") != newDb))
+                    code = 4;
+            }
+            fs::remove_all(home);
+            std::exit(code);
+        },
+        ::testing::ExitedWithCode(0), "");
+}

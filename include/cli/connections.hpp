@@ -31,7 +31,8 @@ public:
     std::string add(const std::string& spec, std::string& error);
     // adds name to the GUI's saved connections (current workspace) unless it is one:
     // a note for the user, "" if it was saved already, or "" with error set
-    // saveAs: the name to save under (empty: the one derived from the url or file)
+    // saveAs: the name to save under (empty: the one derived from the url or file); a saved
+    // connection tagged agent with that name is updated to the new settings instead
     std::string save(const std::string& name, const std::string& saveAs, std::string& error);
 
     std::vector<Entry*> entries();
@@ -51,4 +52,5 @@ private:
     std::vector<DatabaseConnectionInfo> s3_;
     std::map<std::string, std::shared_ptr<const S3Client>> s3Clients_;
     std::recursive_mutex mutex_;
+    std::string update(Entry& target, const DatabaseConnectionInfo& from, std::string& error);
 };

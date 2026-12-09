@@ -119,6 +119,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     # the base clang's libc++ keeps std::jthread and stop_token behind this flag
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
     add_link_options(-fexperimental-library)
+    # vcpkg's shared dbus has no symbol versions and would shadow the system one gtk's deps need
+    set(CMAKE_SKIP_BUILD_RPATH ON)
 endif()
 
 # match vcpkg x64-windows-static triplet

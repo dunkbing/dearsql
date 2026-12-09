@@ -1013,9 +1013,17 @@ void Application::openFile(const std::string& rawPath) {
     }
 
     if (!canAddConnection()) {
-        spdlog::warn("Cannot open file: connection limit reached (free tier: 3).");
+        spdlog::warn("Cannot open file: connection limit reached (free tier: {}).",
+                     kFreeConnectionLimit);
+        // a csv still opens in its editor; anything else would fail silently
         if (isCsv)
             tabManager->createCsvEditorTab(path);
+        else
+            Alert::show("Connection Limit Reached",
+                        "Opening " + std::filesystem::path(path).filename().string() +
+                            " needs a new connection, and you have reached the free tier's "
+                            "connection limit. Remove a connection or activate a license to "
+                            "open it.");
         return;
     }
 

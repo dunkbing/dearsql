@@ -424,11 +424,17 @@ TEST(ConnectionUrlTest, TunnelledUrlNeverReusesAnotherTunnel) {
 
     // a url without its own tunnel still finds the saved one
     conns.entries().back()->saved = true;
+    conns.entries().back()->info.ssh.privateKeyPath = "/k";
     conns.add("postgres://u@localhost:5432/app?sslmode=prefer", error);
     EXPECT_EQ(conns.entries().size(), 2u);
     // and one naming the saved tunnel finds that
     conns.add(plain + "?dearsql_ssh=me@bastion:22&dearsql_ssh_key=/k", error);
     EXPECT_EQ(conns.entries().size(), 2u);
+    // another key is another login: a new entry, reached by the name it returns
+    const auto rekeyed = conns.add(plain + "?dearsql_ssh=me@bastion:22&dearsql_ssh_key=/k2", error);
+    EXPECT_EQ(conns.entries().size(), 3u);
+    ASSERT_NE(conns.find(rekeyed), nullptr);
+    EXPECT_EQ(conns.find(rekeyed)->info.ssh.privateKeyPath, "/k2");
 }
 
 // in a child process: AppState caches the master key per process, which the
@@ -520,6 +526,53 @@ TEST(ConnectionUrlTest, SaveAsUpdatesAnAgentConnection) {
                 conns.save(conns.add(oldDb, error), "db", error);
                 if (code == 0 && (error.empty() || pathOf("db") != newDb))
                     code = 4;
+            }
+            fs::remove_all(home);
+            std::exit(code);
+        },
+        ::testing::ExitedWithCode(0), "");
+}
+
+// a url that only changes the password is a new entry, so --save-as can store it
+TEST(ConnectionUrlTest, SaveAsStoresARotatedPassword) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            namespace fs = std::filesystem;
+            const fs::path home = fs::temp_directory_path() / "dearsql_cli_rotate_test";
+            fs::remove_all(home);
+            fs::create_directories(home / ".dearsql");
+            setenv("HOME", home.c_str(), 1);
+            const auto savedPassword = [] {
+                AppState state;
+                state.initialize();
+                for (const auto& c : state.getSavedConnections())
+                    if (c.connectionInfo.name == "pg")
+                        return c.connectionInfo.password;
+                return std::string{};
+            };
+            int code = 0;
+            {
+                CliConnections conns;
+                std::string error;
+                conns.save(conns.add("postgres://u:old@db.test:5432/app", error), "pg", error);
+                if (!error.empty() || savedPassword() != "old")
+                    code = 2;
+            }
+            {
+                CliConnections conns;
+                std::string error;
+                conns.loadSaved(error);
+                // no password given: the saved one is reused
+                if (code == 0 && conns.add("postgres://u@db.test:5432/app", error) != "pg")
+                    code = 3;
+                const auto name = conns.add("postgres://u:new@db.test:5432/app", error);
+                if (code == 0 && (name == "pg" || conns.find(name)->info.password != "new"))
+                    code = 4;
+                conns.save(name, "pg", error);
+                if (code == 0 && (!error.empty() || savedPassword() != "new" ||
+                                  conns.find("pg")->info.password != "new"))
+                    code = 5;
             }
             fs::remove_all(home);
             std::exit(code);

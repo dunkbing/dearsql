@@ -46,6 +46,7 @@ version: "$VERSION"
 origin: databases/dearsql
 comment: "Desktop SQL client and agent database tools"
 www: "https://dearsql.dev"
+maintainer: "https://github.com/dunkbing/dearsql/issues"
 prefix: /usr/local
 licenselogic: single
 licenses: [ "FSL-1.1-ALv2" ]

@@ -201,6 +201,17 @@ public:
         return connectionInfo;
     }
 
+    // the info to save or edit: while a tunnel runs, the live info points at its local end
+    [[nodiscard]] DatabaseConnectionInfo savedConnectionInfo() const {
+        auto info = getConnectionInfo();
+        if (sshTunnel_.hasOriginals() && info.host == "127.0.0.1" &&
+            info.port == sshTunnel_.localPort()) {
+            info.host = sshTunnel_.remoteHost();
+            info.port = sshTunnel_.remotePort();
+        }
+        return info;
+    }
+
     virtual void setConnectionInfo(const DatabaseConnectionInfo& info) {
         connectionInfo = info;
         if (!info.database.empty())

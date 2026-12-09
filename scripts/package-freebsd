@@ -42,6 +42,10 @@ for need in $(readelf -d "$BUILD_DIR/dearsql" | awk '/NEEDED/ {gsub(/[][]/, "", 
     deps+="  \"$name\": { origin: \"$origin\", version: \"$(pkg query '%v' "$origin")\" },"$'\n'
 done
 [[ -n "$deps" ]] || { echo "no package dependencies found" >&2; exit 1; }
+# loaded at run time, so not in NEEDED: mesa's dri drivers give gtk its opengl context
+for name in mesa-dri; do
+    deps+="  \"$name\": { origin: \"$(pkg query '%o' "$name")\", version: \"$(pkg query '%v' "$name")\" },"$'\n'
+done
 
 cat > "$BUILD_DIR/pkg-manifest" <<EOF
 name: dearsql

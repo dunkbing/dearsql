@@ -5,6 +5,7 @@
 #include "database/connection_url.hpp"
 #include "database/ddl_utils.hpp"
 #include "database/file_database.hpp"
+#include "database/ssh_config_parser.hpp"
 #include "database/ssl_config.hpp"
 #include "imgui.h"
 #include "imshell/button.hpp"
@@ -420,7 +421,7 @@ void ConnectionDialog::applyUrlToForm() {
     sslModeIdx_ = sslIndexForMode(info.type, info.sslmode);
     copyToBuf(sslCACertPathBuf_, sizeof(sslCACertPathBuf_), info.sslCACertPath);
 
-    // the url never carries the form's ssh, so only a pasted ?ssh= changes it
+    // the url never carries the form's ssh, so only a pasted ?dearsql_ssh= changes it
     if (info.ssh.enabled) {
         sshEnabled_ = true;
         copyToBuf(sshHostBuf_, sizeof(sshHostBuf_), info.ssh.host);
@@ -471,11 +472,19 @@ void ConnectionDialog::startConnect() {
             setStatus("Please enter an SSH host", true);
             return;
         }
-        if (sshUsernameBuf_[0] == '\0') {
+        // a ~/.ssh/config alias may supply these; the tunnel fills them in
+        SSHHostEntry alias;
+        for (auto& e : parseSSHConfig()) {
+            if (e.alias == sshHostBuf_) {
+                alias = std::move(e);
+                break;
+            }
+        }
+        if (sshUsernameBuf_[0] == '\0' && alias.user.empty()) {
             setStatus("Please enter an SSH username", true);
             return;
         }
-        if (sshAuthIdx_ == 1 && sshKeyPathBuf_[0] == '\0') {
+        if (sshAuthIdx_ == 1 && sshKeyPathBuf_[0] == '\0' && alias.identityFile.empty()) {
             setStatus("Please select an SSH private key file", true);
             return;
         }

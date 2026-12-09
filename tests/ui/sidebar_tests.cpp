@@ -4,6 +4,7 @@
 #include "imgui_te_context.h"
 #include "imgui_te_engine.h"
 #include "ui/alert.hpp"
+#include "ui/connection_dialog.hpp"
 #include "ui/input_dialog.hpp"
 #include "ui/settings_dialog.hpp"
 #include <format>
@@ -48,6 +49,32 @@ void RegisterSidebarTests(ImGuiTestEngine* engine) {
         ctx->Yield(); // wait one frame
 
         IM_CHECK(app.isSidebarVisible() == true);
+    };
+
+    // a pasted url's ssh params fill the tunnel fields; a later url without them keeps them
+    t = IM_REGISTER_TEST(engine, "Sidebar", "Pasted URL fills the SSH tunnel");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        ConnectionDialog::instance().show(&Application::getInstance());
+        ctx->Yield(5);
+        ctx->SetRef("//$FOCUSED"); // the modal's title carries a ### id suffix
+        ctx->ComboClick("##conn_type/PostgreSQL");
+        ctx->ItemClick("URL##connect_by");
+        ctx->ItemInputValue("##conn_url",
+                            "postgres://u@db.internal/app?dearsql_ssh=deploy@bastion:2222"
+                            "&dearsql_ssh_key=/keys/id_ed25519");
+        ctx->Yield(5); // the ssh fields show the frame after the url applies
+        IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_host"), "bastion");
+        IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_port"), "2222");
+        IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_user"), "deploy");
+        IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_key"), "/keys/id_ed25519");
+
+        ctx->ItemInputValue("##conn_url", "postgres://u@db2.internal/app");
+        ctx->Yield(2);
+        IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_host"), "bastion");
+        IM_CHECK_STR_EQ(ctx->ItemReadAsString("##ssh_user"), "deploy");
+        ctx->ItemClick("**/Cancel##conn");
+        ctx->Yield(2);
+        IM_CHECK(!ConnectionDialog::instance().isOpen());
     };
 
     // test: sidebar shows database connections

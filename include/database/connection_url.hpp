@@ -45,8 +45,8 @@ bool looksLikeConnectionUrl(const std::string& s);
 // parseConnectionUrl(buildConnectionUrl(info)) for typical inputs.
 //
 // Notes:
-//   - SSH config is dropped: parse reads ?ssh=[user@]host[:port]&ssh_key=path
-//     &ssh_password=..., build leaves it to the form's SSH fields.
+//   - SSH config is dropped: parse reads ?dearsql_ssh=[user@]host[:port]&dearsql_ssh_key=path
+//     &dearsql_ssh_password=..., build leaves it to the form's SSH fields.
 //   - "show all databases" is NOT in the URL.
 //   - Port is always included when > 0 so the URL stays in sync with the
 //     Port field in the connection dialog.

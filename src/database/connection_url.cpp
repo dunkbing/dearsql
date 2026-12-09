@@ -433,7 +433,7 @@ ConnectionUrlParseResult parseConnectionUrl(const std::string& url) {
         }
         const std::string key = toLower(keyDec);
         applySslmodeFromQuery(r.info, key, valDec);
-        if (key == "ssh") { // [user@]host[:port], host may be a ~/.ssh/config alias
+        if (key == "dearsql_ssh") { // [user@]host[:port], host may be a ~/.ssh/config alias
             auto& ssh = r.info.ssh;
             std::string_view v = valDec;
             if (auto at = v.rfind('@'); at != std::string_view::npos) {
@@ -466,10 +466,10 @@ ConnectionUrlParseResult parseConnectionUrl(const std::string& url) {
             }
             ssh.host = std::string(v);
             ssh.enabled = true;
-        } else if (key == "ssh_key") {
+        } else if (key == "dearsql_ssh_key") {
             r.info.ssh.privateKeyPath = valDec;
             r.info.ssh.authMethod = SSHAuthMethod::PrivateKey;
-        } else if (key == "ssh_password") { // the password, or the key's passphrase
+        } else if (key == "dearsql_ssh_password") { // the password, or the key's passphrase
             r.info.ssh.password = valDec;
         }
     }

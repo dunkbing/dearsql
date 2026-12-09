@@ -77,7 +77,12 @@ std::string CliConnections::add(const std::string& spec, std::string& error) {
     // must match too, or a url asking for verify-full could end up on a weaker saved one
     for (auto& s : entries_) {
         const auto& o = s->info;
-        if (s->saved && o.type == info.type && o.sslmode == info.sslmode &&
+        // a url naming its own tunnel only matches a saved one through the same bastion:
+        // the same host:port can be a different database behind another one
+        const bool sameTunnel = !info.ssh.enabled ||
+                                (o.ssh.enabled && o.ssh.host == info.ssh.host &&
+                                 o.ssh.port == info.ssh.port && o.ssh.username == info.ssh.username);
+        if (s->saved && sameTunnel && o.type == info.type && o.sslmode == info.sslmode &&
             o.sslCACertPath == info.sslCACertPath &&
             (info.path.empty() ? o.host == info.host && o.port == info.port &&
                                      o.database == info.database && o.username == info.username

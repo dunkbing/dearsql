@@ -4,7 +4,7 @@
 
 <h1 align="center">DearSQL</h1>
 
-<p align="center">A simple, cross-platform database client built with Dear ImGui.</p>
+<p align="center">A simple, cross-platform database client built with Dear ImGui, for you and your coding agents.</p>
 
 <p align="center">
   <a href="https://dearsql.dev/">Download</a>
@@ -18,31 +18,19 @@
 
 ## Features
 
+- Database tools for coding agents (Claude Code, Codex, Gemini CLI, Cursor, any MCP client): schema search, read-only queries, query plans, index review, with every change approved by you ([below](#for-coding-agents))
 - SQLite, DuckDB, PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, MongoDB, Redis, Cassandra and more, plus S3-compatible object storage
 - Cross-platform: macOS (Metal), Linux (GTK4 + OpenGL), Windows (DirectX 11)
 - Schema browser, editable data grid, SQL editor with completion and syntax checks, charts, JSON view
 - Query plans (Explain / Analyze) with warnings for full scans, repeated scans, big sorts and bad estimates
-- AI agents in the app (Claude Code, Codex, Gemini CLI, Cursor) that read your schema and run queries, writing only after you approve
+- The same agents in a chat tab inside the app
 - Terminal client, MCP server and language server from the same binary
-
-## Command line
-
-The same binary runs in the terminal ([docs](https://dearsql.dev/docs/command-line)):
-
-```sh
-dearsql --tui [connection]   # browse and query in the terminal
-dearsql --mcp                # database tools for coding agents (MCP)
-dearsql --lsp                # SQL completion and hover for editors
-dearsql query "SELECT ..."   # the same tools as commands: search, describe, query, ...
-```
-
-![dearsql --tui](assets/tui.png)
-
-A connection is a saved name, a URL, or a SQLite/DuckDB/CSV file.
 
 ## For coding agents
 
 DearSQL gives an agent your saved connections (credentials stay encrypted in DearSQL, SSH tunnels included) as tools, with compact text results ([docs](https://dearsql.dev/docs/ai-database-tools)):
+
+It can also open a database you haven't saved by URL, including one behind an SSH bastion (`postgres://me@db.internal/shop?dearsql_ssh=me@bastion&dearsql_ssh_key=~/.ssh/id_ed25519`).
 
 | Tool | |
 |---|---|
@@ -82,6 +70,21 @@ mkdir -p ~/.agents/skills/dearsql && curl -fsSL https://raw.githubusercontent.co
 ```
 
 **Anything else**: any MCP client can run `dearsql --mcp` over stdio, and an agent with a shell can use the same tools as commands (`dearsql tools` lists them). The skill in [`plugins/dearsql/skills/dearsql/SKILL.md`](plugins/dearsql/skills/dearsql/SKILL.md) works as a prompt for any of them.
+
+## Command line
+
+The same binary runs in the terminal ([docs](https://dearsql.dev/docs/command-line)):
+
+```sh
+dearsql --tui [connection]   # browse and query in the terminal
+dearsql --mcp                # database tools for coding agents (MCP)
+dearsql --lsp                # SQL completion and hover for editors
+dearsql query "SELECT ..."   # the same tools as commands: search, describe, query, ...
+```
+
+![dearsql --tui](assets/tui.png)
+
+A connection is a saved name, a URL, or a SQLite/DuckDB/CSV file.
 
 ## Installation
 

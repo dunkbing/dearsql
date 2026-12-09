@@ -127,7 +127,7 @@ public:
     [[nodiscard]] std::size_t findDatabaseIndex(const std::shared_ptr<DatabaseInterface>& db) const;
 
     // License-aware connection/workspace helpers
-    // Returns new connection ID, or -1 on DB error, or -2 if the free-tier limit (3) is reached.
+    // Returns new connection ID, or -1 on DB error, or -2 if the free-tier limit (kFreeConnectionLimit) is reached.
     int saveConnection(const SavedConnection& conn);
     [[nodiscard]] bool canAddConnection() const;
     [[nodiscard]] bool canAddWorkspace() const;

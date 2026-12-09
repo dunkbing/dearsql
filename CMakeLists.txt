@@ -39,6 +39,18 @@ elseif(NOT DEFINED VCPKG_TARGET_TRIPLET)
                 FORCE
             )
         endif()
+    elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
+        execute_process(
+            COMMAND uname -m
+            OUTPUT_VARIABLE ARCH
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        # uname -m says amd64 or arm64 here
+        if(ARCH STREQUAL "amd64")
+            set(VCPKG_TARGET_TRIPLET "x64-freebsd" CACHE STRING "vcpkg triplet" FORCE)
+        else()
+            set(VCPKG_TARGET_TRIPLET "arm64-freebsd" CACHE STRING "vcpkg triplet" FORCE)
+        endif()
     elseif(UNIX)
         execute_process(
             COMMAND uname -m
@@ -161,7 +173,9 @@ elseif(NOT IOS)
     find_package(DuckDB CONFIG REQUIRED)
     find_package(GTest CONFIG REQUIRED)
     find_package(nfd CONFIG REQUIRED)
-    find_package(sentry CONFIG REQUIRED)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "FreeBSD") # sentry-native has no freebsd support
+        find_package(sentry CONFIG REQUIRED)
+    endif()
     find_package(ftxui CONFIG REQUIRED)
     # the port's config does not load its own dependencies
     find_package(miniz CONFIG REQUIRED)
@@ -393,7 +407,7 @@ target_link_libraries(
         ${XLSX_LIBRARIES}
         OpenSSL::SSL
         OpenSSL::Crypto
-        sentry::sentry
+        $<$<NOT:$<PLATFORM_ID:FreeBSD>>:sentry::sentry>
         dearsql::dearsql
         imshell::imshell
         imshell::editor

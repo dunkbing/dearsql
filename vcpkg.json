@@ -56,7 +56,7 @@
         "transport",
         "compression"
       ],
-      "platform": "!ios & !android"
+      "platform": "!ios & !android & !freebsd"
     },
     {
       "name": "libiconv",

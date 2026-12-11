@@ -41,13 +41,13 @@ namespace {
                      {"Later", nullptr, imshell::AlertButton::Style::Cancel}});
     }
 
-    // the outcome of a check the user asked for; called with gMutex held
-    void report(bool ok) {
+    // the outcome of a check the user asked for
+    void report(bool ok, const std::string& found) {
         if (!ok)
             return Alert::show("Update Check Failed", "Could not check for updates. Please check "
                                                       "your connection and try again.");
-        if (!gAvailable.empty())
-            return tellAvailable(gAvailable);
+        if (!found.empty())
+            return tellAvailable(found);
         Alert::show("Up to Date",
                     std::string("You're running the latest version (") + APP_VERSION + ").");
     }
@@ -61,12 +61,15 @@ namespace {
             gWorker.detach(); // the previous check has ended
         gWorker = std::jthread([fetch = gFetch] {
             std::string latest = fetch ? fetch() : "";
-            std::lock_guard lock(gMutex);
+            std::unique_lock lock(gMutex);
             gChecking = false;
             if (!latest.empty())
                 gAvailable = isNewerVersion(latest, APP_VERSION) ? latest : "";
-            if (std::exchange(gReport, false))
-                report(!latest.empty());
+            if (!std::exchange(gReport, false))
+                return;
+            std::string found = gAvailable;
+            lock.unlock(); // never hold it across an alert
+            report(!latest.empty(), found);
         });
     }
 
@@ -133,9 +136,12 @@ namespace AppUpdate {
     void check() {
         if (!portable())
             return imshell::updater::Check();
-        std::lock_guard lock(gMutex);
-        if (!gAvailable.empty())
-            return tellAvailable(gAvailable);
+        std::unique_lock lock(gMutex);
+        if (!gAvailable.empty()) {
+            std::string found = gAvailable;
+            lock.unlock();
+            return tellAvailable(found);
+        }
         // ask again (a release may be out since): the check reports when it ends
         gReport = true;
         startCheck();

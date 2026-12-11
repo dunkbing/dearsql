@@ -129,8 +129,7 @@ private:
     std::string postgresToolRefreshDbName_;
     bool postgresToolRefreshDatabaseList_ = false;
 
-    // On macOS and Windows, Alert::show invokes its callbacks synchronously,
-    // mid-render. Dropping from one would free the node being rendered and
+    // alert callbacks run mid-frame, from Alert::render(). Dropping from one would free the node being rendered and
     // invalidate the iteration, so the request is deferred to the next frame.
     std::optional<std::string> pendingDropDatabase_;
 

@@ -4,48 +4,79 @@
 #include "imgui.h"
 #include "imshell/updater.hpp"
 #include "ui/alert.hpp"
-
-#ifdef _WIN32
-#include "cli/cli.hpp"
 #include <atomic>
-#include <filesystem>
 #include <mutex>
 #include <thread>
+#include <utility>
+
+#ifndef DEARSQL_MOBILE
+#include "cli/cli.hpp"
+#endif
+#ifdef _WIN32
+#include <filesystem>
 #include <windows.h>
 #endif
 
 namespace {
+
+    // the portable build's check: only the manifest's version
+    std::mutex gMutex;
+    std::atomic_bool gForced = false;    // tests: act as the portable build
+    std::function<std::string()> gFetch; // the latest version, "" on failure
+    std::string gAvailable;              // a newer version, set when a check ends
+    bool gChecking = false;
+    bool gReport = false; // the user asked: say what the running check finds
+    std::jthread gWorker;
 
     void openDownloadPage() {
         ImGui::GetPlatformIO().Platform_OpenInShellFn(ImGui::GetCurrentContext(),
                                                       AppUpdate::kDownloadPage);
     }
 
-#ifdef _WIN32
-    // the portable build's check: only the manifest's version
-    std::mutex gMutex;
-    std::string gLatest; // "" until a check succeeds
-    std::atomic_bool gChecking = false;
-    std::jthread gWorker;
+    void tellAvailable(const std::string& version) {
+        Alert::show("Update Available",
+                    "DearSQL " + version +
+                        " is out. Download the new portable exe and use it in place of this one.",
+                    {{"Download", openDownloadPage},
+                     {"Later", nullptr, imshell::AlertButton::Style::Cancel}});
+    }
 
+    // the outcome of a check the user asked for; called with gMutex held
+    void report(bool ok) {
+        if (!ok)
+            return Alert::show("Update Check Failed", "Could not check for updates. Please check "
+                                                      "your connection and try again.");
+        if (!gAvailable.empty())
+            return tellAvailable(gAvailable);
+        Alert::show("Up to Date",
+                    std::string("You're running the latest version (") + APP_VERSION + ").");
+    }
+
+    // called with gMutex held
     void startCheck() {
-        if (gChecking.exchange(true))
+        if (gChecking)
             return;
-        gWorker = std::jthread([] {
-            if (auto latest = latestReleaseVersion(); !latest.empty()) {
-                std::lock_guard lock(gMutex);
-                gLatest = std::move(latest);
-            }
+        gChecking = true;
+        if (gWorker.joinable())
+            gWorker.detach(); // the previous check has ended
+        gWorker = std::jthread([fetch = gFetch] {
+            std::string latest = fetch ? fetch() : "";
+            std::lock_guard lock(gMutex);
             gChecking = false;
+            if (!latest.empty())
+                gAvailable = isNewerVersion(latest, APP_VERSION) ? latest : "";
+            if (std::exchange(gReport, false))
+                report(!latest.empty());
         });
     }
-#endif
 
 } // namespace
 
 namespace AppUpdate {
 
     bool portable() {
+        if (gForced)
+            return true;
 #ifdef _WIN32
         static const bool value = [] {
             std::wstring path(MAX_PATH, L'\0');
@@ -60,12 +91,24 @@ namespace AppUpdate {
 #endif
     }
 
+    void forcePortableForTests(std::function<std::string()> fetch) {
+        std::lock_guard lock(gMutex);
+        gForced = true;
+        gFetch = std::move(fetch);
+        gAvailable.clear();
+        gReport = false;
+    }
+
     void start() {
-#ifdef _WIN32
-        // winsparkle would run the setup exe, which installs a second copy instead
-        if (portable())
-            return startCheck();
+        if (portable()) {
+            // winsparkle would run the setup exe, which installs a second copy instead
+            std::lock_guard lock(gMutex);
+#ifndef DEARSQL_MOBILE
+            if (!gFetch)
+                gFetch = latestReleaseVersion;
 #endif
+            return startCheck();
+        }
         // dearsql.dev publishes the appcast (macos, windows) and the manifest (linux, freebsd)
         imshell::updater::Start({.appName = "DearSQL",
                                  .version = APP_VERSION,
@@ -80,52 +123,30 @@ namespace AppUpdate {
     }
 
     std::string available() {
-#ifdef _WIN32
         if (portable()) {
             std::lock_guard lock(gMutex);
-            return !gLatest.empty() && isNewerVersion(gLatest, APP_VERSION) ? gLatest : "";
+            return gAvailable;
         }
-#endif
         return imshell::updater::Available() ? imshell::updater::LatestVersion() : "";
     }
 
     void check() {
-#ifdef _WIN32
-        if (portable()) {
-            if (const auto latest = available(); !latest.empty()) {
-                openDownloadPage();
-                return Alert::show("Update Available",
-                                   "DearSQL " + latest +
-                                       " is out. Download the new portable exe from the page "
-                                       "that just opened and use it in place of this one.");
-            }
-            bool known;
-            {
-                std::lock_guard lock(gMutex);
-                known = !gLatest.empty();
-            }
-            startCheck(); // for the next time
-            if (known)
-                return Alert::show("Up to Date",
-                                   std::string("You're running the latest version (") +
-                                       APP_VERSION + ").");
-            return Alert::show("Update Check Failed",
-                               "Could not check for updates. Please check your connection and "
-                               "try again.");
-        }
-#endif
-        imshell::updater::Check();
+        if (!portable())
+            return imshell::updater::Check();
+        std::lock_guard lock(gMutex);
+        if (!gAvailable.empty())
+            return tellAvailable(gAvailable);
+        // ask again (a release may be out since): the check reports when it ends
+        gReport = true;
+        startCheck();
     }
 
     void stop() {
-#ifdef _WIN32
-        if (portable()) {
-            if (gWorker.joinable())
-                gWorker.detach(); // an http request can't be cancelled; it ends with the process
-            return;
-        }
-#endif
-        imshell::updater::Stop();
+        if (!portable())
+            return imshell::updater::Stop();
+        std::lock_guard lock(gMutex);
+        if (gWorker.joinable())
+            gWorker.detach(); // an http request can't be cancelled; it ends with the process
     }
 
 } // namespace AppUpdate

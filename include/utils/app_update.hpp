@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 // update checks: imshell's updater, except in the portable windows exe, which has no
@@ -17,6 +18,9 @@ namespace AppUpdate {
     std::string available();
     // the user asked (Settings)
     void check();
+    // tests: act as the portable build, with fetch (the latest version, "" on failure) in place
+    // of the request to dearsql.dev
+    void forcePortableForTests(std::function<std::string()> fetch);
     // before exit
     void stop();
 

@@ -258,7 +258,7 @@ void TitleBarView::render(Application& app) {
     if (const auto latest = AppUpdate::available(); !latest.empty()) {
         ImGui::SameLine();
         const std::string tip = "Update available: v" + latest;
-        if (barButton("###update", ICON_FA_CIRCLE_ARROW_UP, tip.c_str())) {
+        if (barButton("###update", glyph("arrow.up.circle", ICON_FA_CIRCLE_ARROW_UP), tip.c_str())) {
 #ifdef __FreeBSD__ // the pkg is root's to replace: say how
             Alert::show("Update Available",
                         "DearSQL " + latest +

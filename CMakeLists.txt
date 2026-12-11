@@ -281,6 +281,7 @@ set(APP_SOURCES
     src/utils/file_dialog.cpp
     src/utils/process_runner.cpp
     src/utils/cli_command.cpp
+    src/utils/app_update.cpp
     src/utils/mysql_dump_export.cpp
     src/utils/mysql_dump_import.cpp
     src/utils/mysql_dump_splitter.cpp
@@ -356,6 +357,8 @@ if(WIN32)
         PRIVATE
             $<$<CONFIG:Release>:/SUBSYSTEM:WINDOWS>
             $<$<CONFIG:Release>:/ENTRY:mainCRTStartup>
+            # loaded on the first call, so the portable exe runs without it (utils/app_update.cpp)
+            /DELAYLOAD:WinSparkle.dll
     )
 endif()
 
@@ -464,7 +467,7 @@ elseif(LINUX)
 elseif(WIN32)
     target_link_libraries(
         ${PROJECT_NAME}
-        PRIVATE glfw d3d11 dxgi dwmapi comctl32 uxtheme ws2_32 advapi32 WinSparkle
+        PRIVATE glfw d3d11 dxgi dwmapi comctl32 uxtheme ws2_32 advapi32 WinSparkle delayimp
     )
     add_custom_command(
         TARGET ${PROJECT_NAME}

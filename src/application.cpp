@@ -19,7 +19,6 @@
 #include "ui/schema_compare.hpp"
 #include "ui/settings_dialog.hpp"
 
-#include "imshell/updater.hpp"
 
 #if defined(DEARSQL_IOS)
 #include "platform/ios_platform.hpp"
@@ -30,6 +29,7 @@
 
 #include "themes.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/app_update.hpp"
 #include "utils/file_dialog.hpp"
 #include "utils/reaper.hpp"
 #include "utils/sentry_utils.hpp"
@@ -177,17 +177,7 @@ bool Application::initialize() {
     LicenseManager::instance().loadStoredLicense();
     LicenseManager::instance().validateStoredLicense();
 
-    // dearsql.dev publishes the appcast (macos, windows) and the manifest (linux, freebsd)
-    imshell::updater::Start({.appName = "DearSQL",
-                             .version = APP_VERSION,
-                             .appcastUrl = "https://dearsql.dev/appcast.xml",
-                             .publicKey = SPARKLE_ED_PUBLIC_KEY,
-                             .manifestUrl = "https://dearsql.dev/api/version.json",
-#ifdef __FreeBSD__ // the pkg: only noticed, dearsql upgrade installs it (title_bar.cpp)
-                             .assetKey = "freebsd-amd64",
-#endif
-                             // windows: the inno installer stages into install\ (DearSQL.iss)
-                             .stageArguments = "/verysilent /update=true"});
+    AppUpdate::start();
 
     restorePreviousConnections();
     if (appState->getSetting("restore_tabs", "1") == "1") {
@@ -281,7 +271,7 @@ void Application::cleanup() {
     fileDialog.reset();
     spdlog::debug("Components cleaned up");
 
-    imshell::updater::Stop();
+    AppUpdate::stop();
 
     MarkdownText::shutdown(); // its textures need the backend
 

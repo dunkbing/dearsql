@@ -6,11 +6,11 @@
 #include "imshell/button.hpp"
 #include "imshell/native_view.hpp"
 #include "imshell/title_bar.hpp"
-#include "imshell/updater.hpp"
 #include "themes.hpp"
 #include "ui/alert.hpp"
 #include "ui/input_dialog.hpp"
 #include "ui/settings_dialog.hpp"
+#include "utils/app_update.hpp"
 #include <algorithm>
 #include <string>
 #include <unordered_map>
@@ -254,17 +254,17 @@ void TitleBarView::render(Application& app) {
         app.setSidebarVisible(!app.isSidebarVisible());
     if (newConnection && app.getDatabaseSidebar())
         app.getDatabaseSidebar()->showConnectionDialog();
-    // linux and freebsd only: sparkle and winsparkle prompt by themselves
-    if (imshell::updater::Available()) {
+    // linux, freebsd and the portable windows exe: sparkle and winsparkle prompt by themselves
+    if (const auto latest = AppUpdate::available(); !latest.empty()) {
         ImGui::SameLine();
-        const std::string tip = "Update available: v" + imshell::updater::LatestVersion();
-        if (barButton("###update", ICON_FA_CIRCLE_ARROW_UP, tip.c_str())) {
+        const std::string tip = "Update available: v" + latest;
+        if (barButton("###update", glyph("arrow.up.circle", ICON_FA_CIRCLE_ARROW_UP), tip.c_str())) {
 #ifdef __FreeBSD__ // the pkg is root's to replace: say how
             Alert::show("Update Available",
-                        "DearSQL " + imshell::updater::LatestVersion() +
+                        "DearSQL " + latest +
                             " is out. To install it, run as root:\n\n    dearsql upgrade");
 #else
-            imshell::updater::Check();
+            AppUpdate::check();
 #endif
         }
     }

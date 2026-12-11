@@ -7,8 +7,8 @@
 #include "license/license_manager.hpp"
 #include "imshell/button.hpp"
 #include "imshell/menu.hpp"
-#include "imshell/updater.hpp"
 #include "themes.hpp"
+#include "utils/app_update.hpp"
 #include "utils/cli_command.hpp"
 #include "utils/master_secret.hpp"
 
@@ -210,7 +210,7 @@ void SettingsDialog::render() {
     }
     ImGui::SameLine();
     if (imshell::Button("Check for Updates...")) {
-        imshell::updater::Check();
+        AppUpdate::check();
     }
     ImGui::SameLine();
     if (imshell::Button("Report Bug...")) {

@@ -167,6 +167,7 @@ if(APPLE AND EXISTS ${IMGUI_TE_DIR}/imgui_te_engine.cpp)
         tests/ui/csv_editor_tests.cpp
         tests/ui/session_tests.cpp
         tests/ui/excel_tests.cpp
+        tests/ui/update_tests.cpp
         tests/ui/docs_shots.cpp
     )
 

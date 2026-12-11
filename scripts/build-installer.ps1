@@ -86,3 +86,9 @@ $Output = "$BuildDir\${AppName}-$Arch-setup.exe"
 $Size = ((Get-Item $Output).Length / 1MB).ToString("F1")
 Write-Host "`n=== Installer built successfully ==="
 Write-Host "Output: $Output ($Size MB)"
+
+# Step 4: the portable exe: the same build alone. WinSparkle.dll is delay-loaded, and without it
+# the app turns its updates into a notice (src/utils/app_update.cpp)
+$Portable = "$BuildDir\${AppName}-$Arch-portable.exe"
+Copy-Item $ExePath $Portable -Force
+Write-Host "Portable: $Portable"

@@ -64,20 +64,30 @@ jobs:
       - name: Build and package
         run: .\scripts\build-installer.ps1
 
-      # the exe is for the right cpu, and it starts: windows loads WinSparkle.dll next to it
-      # first, so an x64 dll in an arm64 build fails here
+      # the exe and the WinSparkle.dll the installer ships are for the right cpu (the dll is
+      # delay-loaded, so starting the exe no longer catches a wrong one), and the exe starts
       - name: Smoke test
         run: |
           $dir = if ("${{ matrix.arch }}" -eq "arm64") { "build_release_arm64" } else { "build_release" }
           $exe = "$dir\Release\dearsql.exe"
-          $bytes = [IO.File]::ReadAllBytes($exe)
-          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
           $want = if ("${{ matrix.arch }}" -eq "arm64") { 0xAA64 } else { 0x8664 }
-          if ($machine -ne $want) { Write-Error ("dearsql.exe is for machine 0x{0:X}, not 0x{1:X}" -f $machine, $want); exit 1 }
+          foreach ($file in @($exe, "$dir\installer_stage\WinSparkle.dll")) {
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+            if ($machine -ne $want) { Write-Error ("{0} is for machine 0x{1:X}, not 0x{2:X}" -f $file, $machine, $want); exit 1 }
+          }
           $out = "$env:RUNNER_TEMP\version.txt"
           $p = Start-Process -FilePath $exe -ArgumentList "--version" -Wait -NoNewWindow -PassThru -RedirectStandardOutput $out
           $version = (Get-Content $out -Raw).Trim()
           Write-Host "dearsql --version: '$version' (exit $($p.ExitCode))"
+          if ($p.ExitCode -ne 0 -or $version -notmatch '\d+\.\d+\.\d+') { exit 1 }
+          # the portable exe alone, with no WinSparkle.dll beside it (it is delay-loaded)
+          $alone = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\portable" -Force
+          $portable = Get-ChildItem "$dir\*-portable.exe" | Select-Object -First 1
+          Copy-Item $portable.FullName $alone
+          $p = Start-Process -FilePath "$alone\$($portable.Name)" -ArgumentList "--version" -Wait -NoNewWindow -PassThru -RedirectStandardOutput $out
+          $version = (Get-Content $out -Raw).Trim()
+          Write-Host "portable --version: '$version' (exit $($p.ExitCode))"
           if ($p.ExitCode -ne 0 -or $version -notmatch '\d+\.\d+\.\d+') { exit 1 }
 
       - name: Set env vars
@@ -87,18 +97,23 @@ jobs:
           $dir = if ("${{ matrix.arch }}" -eq "arm64") { "build_release_arm64" } else { "build_release" }
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
           "INSTALLER_PATH=$dir/$appName-${{ matrix.arch }}-setup.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "PORTABLE_PATH=$dir/$appName-${{ matrix.arch }}-portable.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: dearsql-windows-${{ matrix.arch }}-installer
-          path: ${{ env.INSTALLER_PATH }}
+          path: |
+            ${{ env.INSTALLER_PATH }}
+            ${{ env.PORTABLE_PATH }}
 
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: ${{ env.INSTALLER_PATH }}
+          files: |
+            ${{ env.INSTALLER_PATH }}
+            ${{ env.PORTABLE_PATH }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

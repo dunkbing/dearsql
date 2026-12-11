@@ -19,6 +19,7 @@
 #include "cli/tui.hpp"
 #include "config.hpp"
 #include "mcp/db_tools.hpp"
+#include "utils/app_update.hpp"
 #include "utils/cli_command.hpp"
 #include <algorithm>
 #include <chrono>
@@ -196,6 +197,12 @@ or let it run commands:
         if (!isNewer(latest, APP_VERSION)) {
             std::cout << "dearsql " << APP_VERSION << " is the latest version\n";
             return 0;
+        }
+        // the setup exe would install a second copy rather than replace this one
+        if (AppUpdate::portable()) {
+            std::cerr << "dearsql: this is the portable copy; download " << latest << " from "
+                      << AppUpdate::kDownloadPage << "\n";
+            return 1;
         }
 #ifndef __FreeBSD__ // freebsd says it once its checks pass
         std::cout << "upgrading dearsql " << APP_VERSION << " to " << latest << "\n" << std::flush;
@@ -435,6 +442,18 @@ or let it run commands:
     }
 
 } // namespace
+
+std::string latestReleaseVersion() {
+    std::string manifest;
+    httpGet("dearsql.dev", "/api/version.json",
+            [&](const char* d, size_t n) { manifest.append(d, n); });
+    const auto json = nlohmann::json::parse(manifest, nullptr, false);
+    return json.is_object() ? json.value("version", "") : "";
+}
+
+bool isNewerVersion(const std::string& a, const std::string& b) {
+    return isNewer(a, b);
+}
 
 std::optional<int> runCli(int argc, char** argv) {
     if (argc < 2)

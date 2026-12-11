@@ -94,6 +94,10 @@ Download the latest release for macOS, Linux, Windows and FreeBSD from [GitHub R
 curl -fsSL https://dearsql.dev/install.sh | sh
 ```
 
+### Windows
+
+Run the installer (`DearSQL-x64-setup.exe`, or `DearSQL-arm64-setup.exe` on ARM PCs), or, from 0.8.8, the portable `DearSQL-x64-portable.exe` (`-arm64-` on ARM), which runs from wherever you put it with nothing to install. The portable copy keeps its data in your user profile like the installed one, and tells you when a new version is out instead of updating itself.
+
 ### Arch Linux ([AUR](https://aur.archlinux.org/packages/dearsql))
 
 ```sh

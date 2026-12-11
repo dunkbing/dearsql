@@ -129,8 +129,8 @@ private:
     std::string postgresToolRefreshDbName_;
     bool postgresToolRefreshDatabaseList_ = false;
 
-    // alert callbacks run mid-frame, from Alert::render(). Dropping from one would free the node being rendered and
-    // invalidate the iteration, so the request is deferred to the next frame.
+    // alert callbacks run mid-frame, from Alert::render(). Dropping from one would free the node
+    // being rendered and invalidate the iteration, so the request is deferred to the next frame.
     std::optional<std::string> pendingDropDatabase_;
 
     // sidebar DDL (drop, rename, truncate) runs on a worker, one at a time per

@@ -1,5 +1,6 @@
 // open tabs and unsaved sql come back after a restart (TabManager::restoreSession)
 
+#include "app_state.hpp"
 #include "application.hpp"
 #include "database/file_database.hpp"
 #include "imgui_internal.h"
@@ -9,12 +10,16 @@
 #include "ui/tab/redis_editor_tab.hpp"
 #include "ui/tab/sql_editor_tab.hpp"
 #include "ui/tab/table_viewer_tab.hpp"
+#include "ui/tab/workbook_tab.hpp"
 #include "ui/tab_manager.hpp"
 #include "utils/app_paths.hpp"
 #include "utils/session_store.hpp"
+#include "utils/xlsx.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -143,6 +148,73 @@ void RegisterSessionTests(ImGuiTestEngine* engine) {
         tabs->closeTabsForDatabase(db.get());
         app.removeDatabase(db);
         ctx->Yield();
+    };
+
+    // a workbook tab comes back on the sheet it showed, with that sheet's filter
+    t = IM_REGISTER_TEST(engine, "Session", "Workbook reopens on its sheet");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        auto& app = Application::getInstance();
+        auto* tabs = app.getTabManager();
+        const auto path = (std::filesystem::temp_directory_path() /
+                           std::format("dearsql_session_{}.xlsx",
+                                       std::chrono::steady_clock::now().time_since_epoch().count()))
+                              .string();
+        {
+            xlsx::Writer w(path);
+            w.beginSheet("cities", {"id"}, {"integer"});
+            w.addRow({"1"});
+            w.beginSheet("rivers", {"id"}, {"integer"});
+            w.addRow({"1"});
+            w.addRow({"2"});
+            w.addRow({"3"});
+            std::string error;
+            IM_CHECK_SILENT(w.save(error));
+        }
+        app.openFile(path);
+        std::shared_ptr<WorkbookTab> book;
+        for (const auto& tab : tabs->getTabs())
+            if (auto b = std::dynamic_pointer_cast<WorkbookTab>(tab))
+                book = b;
+        IM_CHECK_SILENT(book != nullptr);
+        auto* file = book->file();
+        book->showSheet("rivers");
+        for (int i = 0; i < 300 && !(book->viewer() && !book->viewer()->isLoading()); ++i)
+            ctx->Yield();
+        IM_CHECK_SILENT(book->viewer() != nullptr);
+        book->viewer()->setFilter("id > 1");
+        const std::string name = book->getName();
+        ctx->Yield(3);
+
+        tabs->suspendSession();
+        tabs->closeAllTabs();
+        book.reset();
+        tabs->restoreSession(app.getCurrentWorkspaceId());
+
+        std::shared_ptr<WorkbookTab> restored;
+        for (int i = 0; i < 300 && !(restored && restored->viewer()); ++i) {
+            ctx->Yield();
+            for (const auto& tab : tabs->getTabs())
+                if (tab->getName() == name)
+                    restored = std::dynamic_pointer_cast<WorkbookTab>(tab);
+        }
+        IM_CHECK_SILENT(restored != nullptr && restored->viewer() != nullptr);
+        IM_CHECK_STR_EQ(restored->sheet().c_str(), "rivers");
+        IM_CHECK_STR_EQ(restored->viewer()->getCurrentFilter().c_str(), "id > 1");
+        for (int i = 0; i < 200 && restored->viewer()->isLoading(); ++i)
+            ctx->Yield();
+        IM_CHECK(restored->viewer()->getTotalRows() == 2);
+
+        std::shared_ptr<DatabaseInterface> db;
+        for (const auto& d : app.getDatabases())
+            if (d.get() == static_cast<DatabaseInterface*>(file))
+                db = d;
+        tabs->closeTabsForDatabase(file);
+        if (db) {
+            app.getAppState()->deleteConnection(db->getConnectionId());
+            app.removeDatabase(db);
+        }
+        ctx->Yield();
+        std::filesystem::remove(path);
     };
 
     // the setting off and on again: a new store, so tabs still open take new keys

@@ -335,7 +335,12 @@ void TableViewerTab::render() {
 
     // data / json on the left, paging on the right (width from last frame)
     if (viewSwitcher_) {
-        viewSwitcher_();
+        // paging's width is last frame's; "Loading..." follows the bar while it shows
+        float room = ImGui::GetContentRegionAvail().x - paginationWidth_ -
+                     Application::getInstance().fpsCounterWidth() - Theme::Spacing::L;
+        if (dataLoadOp.isRunning())
+            room -= ImGui::CalcTextSize("Loading...").x + Theme::Spacing::M;
+        viewSwitcher_(std::max(room, ImGui::GetFrameHeight() * 3));
     } else if (imshell::SegmentedTabs("##data_view", {"Data", "JSON", "Chart"}, &dataView_)) {
         jsonView_.invalidate(); // edits since the last look
         chart_.invalidate();

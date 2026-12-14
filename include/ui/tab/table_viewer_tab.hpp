@@ -56,8 +56,9 @@ public:
         return loadingError;
     }
 
-    // drawn instead of data / json / chart (a workbook's sheet bar)
-    void setViewSwitcher(std::function<void()> draw) {
+    // drawn instead of data / json / chart (a workbook's sheet bar), given the width paging
+    // leaves it
+    void setViewSwitcher(std::function<void(float)> draw) {
         viewSwitcher_ = std::move(draw);
     }
 
@@ -155,7 +156,7 @@ private:
     // Table renderer
     std::unique_ptr<TableRenderer> tableRenderer;
     int dataView_ = 0; // 0 grid, 1 json, 2 chart
-    std::function<void()> viewSwitcher_;
+    std::function<void(float)> viewSwitcher_;
     JsonRowsView jsonView_;
     ResultChart chart_;
 

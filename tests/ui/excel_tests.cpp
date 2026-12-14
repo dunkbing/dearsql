@@ -117,6 +117,11 @@ void RegisterExcelTests(ImGuiTestEngine* engine) {
             std::format("**/###sqlite_tables_{:p}", static_cast<void*>(file)).c_str());
         IM_CHECK((tables.StatusFlags & ImGuiItemStatusFlags_Opened) != 0);
         IM_CHECK(!app.isRevealing(db.get()));
+        // a workbook has only sheets
+        IM_CHECK(!ctx->ItemExists(
+            std::format("**/###sqlite_views_{:p}", static_cast<void*>(file)).c_str()));
+        IM_CHECK(!ctx->ItemExists(
+            std::format("**/###sqlite_sequences_{:p}", static_cast<void*>(file)).c_str()));
 
         // its menu can show the file (not clicked: that would open finder)
         ctx->ItemClick(std::format("**/###db_{:p}", static_cast<void*>(db.get())).c_str(),

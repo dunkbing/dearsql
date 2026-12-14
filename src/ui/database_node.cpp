@@ -1154,6 +1154,10 @@ void DatabaseHierarchy::renderSQLiteNode() {
         }
     }
 
+    // a workbook has only sheets
+    if (dearsql::isXlsxPath(sqliteDb->getConnectionInfo().path))
+        return;
+
     // Render Views section
     {
         const std::string viewsNodeId =

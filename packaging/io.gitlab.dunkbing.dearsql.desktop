@@ -1,10 +1,11 @@
 [Desktop Entry]
 Name=DearSQL
 Comment=SQL Database Client
-Exec=dearsql
+Exec=dearsql %f
 Icon=io.gitlab.dunkbing.dearsql
 Terminal=false
 Type=Application
 StartupWMClass=io.gitlab.dunkbing.dearsql
 Categories=Development;Database;IDE;
+MimeType=application/vnd.sqlite3;application/x-sqlite3;text/csv;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;
 Keywords=sql;database;sqlite;postgresql;mysql;redis;mongodb;

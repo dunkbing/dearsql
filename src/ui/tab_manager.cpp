@@ -26,6 +26,7 @@
 #include "ui/tab/table_editor_tab.hpp"
 #include "ui/tab/table_viewer_tab.hpp"
 #include "ui/tab/session_node.hpp"
+#include "ui/tab/workbook_tab.hpp"
 #include "utils/session_store.hpp"
 #include "imshell/frames.hpp"
 #include <algorithm>
@@ -81,6 +82,8 @@ namespace {
             return t->getDatabaseNode();
         if (auto* t = dynamic_cast<const PostgresSequenceViewerTab*>(&tab))
             return t->getDatabaseNode();
+        if (auto* t = dynamic_cast<const WorkbookTab*>(&tab))
+            return t->file();
         if (auto* t = dynamic_cast<const RoutineViewerTab*>(&tab))
             return t->getDatabaseNode();
         return nullptr;
@@ -281,6 +284,11 @@ std::shared_ptr<Tab> TabManager::createTableViewerTab(IDatabaseNode* node, const
         std::cout << "Cannot create table viewer tab: node is null" << std::endl;
         return nullptr;
     }
+
+    // a workbook's sheets live in its one tab
+    if (auto* file = dynamic_cast<FileDatabase*>(node);
+        file && dearsql::isXlsxPath(file->getConnectionInfo().path))
+        return createWorkbookTab(file, table.name);
 
     std::string tableFullName = node->getFullPath() + "." + table.name;
     std::string tabName = table.name + " (" + node->getName() + ")";
@@ -618,6 +626,27 @@ std::shared_ptr<Tab> TabManager::createCsvEditorTab(const std::string& filePath)
     }
 
     auto tab = std::make_shared<CsvEditorTab>(tabName, filePath);
+    registerOpenedTab(tab);
+    return tab;
+}
+
+std::shared_ptr<Tab> TabManager::createWorkbookTab(FileDatabase* file, const std::string& sheet) {
+    if (!file)
+        return nullptr;
+    for (auto& tab : tabs) {
+        auto* book = dynamic_cast<WorkbookTab*>(tab.get());
+        if (book && book->file() == file) {
+            if (!sheet.empty())
+                book->showSheet(sheet);
+            requestTabFocus(tab->getId());
+            return tab;
+        }
+    }
+    std::string tabName = file->getConnectionInfo().name;
+    for (int count = 2; hasTabTitle(tabName); ++count)
+        tabName = file->getConnectionInfo().name + " (" + std::to_string(count) + ")";
+    auto tab = std::make_shared<WorkbookTab>(tabName, file);
+    tab->showSheet(sheet);
     registerOpenedTab(tab);
     return tab;
 }

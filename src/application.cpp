@@ -1001,6 +1001,8 @@ void Application::openFile(const std::string& rawPath) {
             revealInSidebar(db.get());
             if (isCsv)
                 tabManager->createCsvEditorTab(path);
+            else if (dearsql::isXlsxPath(path))
+                tabManager->createWorkbookTab(fileDb);
             return;
         }
     }
@@ -1047,8 +1049,10 @@ void Application::openFile(const std::string& rawPath) {
     addDatabase(db);
     setSelectedDatabase(db);
     revealInSidebar(db.get());
-    if (workbook)
+    if (workbook) {
         db->startConnectionAsync();
+        tabManager->createWorkbookTab(dynamic_cast<FileDatabase*>(db.get()));
+    }
     if (isCsv)
         tabManager->createCsvEditorTab(path);
 }

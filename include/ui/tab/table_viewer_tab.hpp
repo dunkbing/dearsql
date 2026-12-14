@@ -9,6 +9,7 @@
 #include "ui/text_editor.hpp"
 #include <dearsql/delete_impact.hpp>
 #include <dearsql/profile.hpp>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -53,6 +54,11 @@ public:
     }
     [[nodiscard]] const std::string& getLoadingError() const {
         return loadingError;
+    }
+
+    // drawn instead of data / json / chart (a workbook's sheet bar)
+    void setViewSwitcher(std::function<void()> draw) {
+        viewSwitcher_ = std::move(draw);
     }
 
     // session restore: the table, filter, sort and page
@@ -149,6 +155,7 @@ private:
     // Table renderer
     std::unique_ptr<TableRenderer> tableRenderer;
     int dataView_ = 0; // 0 grid, 1 json, 2 chart
+    std::function<void()> viewSwitcher_;
     JsonRowsView jsonView_;
     ResultChart chart_;
 

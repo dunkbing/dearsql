@@ -642,11 +642,11 @@ void DatabaseSidebarNew::renderDatabaseNode(const std::shared_ptr<DatabaseInterf
     const auto& colors = app.getCurrentColors();
 
     const bool isCsv = dearsql::isCsvPath(connectionInfo.path);
-
-    // csv: double-click views data instead of toggling the node
+    const bool isWorkbook = dearsql::isXlsxPath(connectionInfo.path);
+    // a csv or workbook row has no children: double-click opens its tab
     ImGuiTreeNodeFlags dbFlags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_FramePadding |
                                  ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (!isCsv) {
+    if (!isCsv && !isWorkbook) {
         dbFlags |= ImGuiTreeNodeFlags_OpenOnDoubleClick;
     }
     if (const auto selected = app.getSelectedDatabase(); selected && selected == db) {
@@ -683,8 +683,12 @@ void DatabaseSidebarNew::renderDatabaseNode(const std::shared_ptr<DatabaseInterf
     if (reveal)
         ImGui::SetNextItemOpen(true);
     const bool dbOpen = ImGui::TreeNodeEx(dbLabel.c_str(), dbFlags);
-    if (reveal)
+    if (reveal) {
         ImGui::SetScrollHereY();
+        // no tables node to wait for: its tab shows the file
+        if (isCsv || isWorkbook)
+            app.revealDone();
+    }
     const ImVec2 nodeMin = ImGui::GetItemRectMin();
     const ImVec2 nodeMax = ImGui::GetItemRectMax();
 
@@ -723,8 +727,13 @@ void DatabaseSidebarNew::renderDatabaseNode(const std::shared_ptr<DatabaseInterf
         app.setSelectedDatabase(db);
     }
 
-    if (isCsv && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        openCsvData(dynamic_cast<FileDatabase*>(db.get()));
+    if ((isCsv || isWorkbook) && ImGui::IsItemHovered() &&
+        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        auto* file = dynamic_cast<FileDatabase*>(db.get());
+        if (isCsv)
+            openCsvData(file);
+        else
+            app.getTabManager()->createWorkbookTab(file);
     }
 
     ImGui::PushID(db.get());
@@ -947,10 +956,17 @@ void DatabaseSidebarNew::handleDatabaseContextMenu(const std::shared_ptr<Databas
         };
 
         const bool isCsv = dearsql::isCsvPath(db->getConnectionInfo().path);
+        const bool isWorkbook = dearsql::isXlsxPath(db->getConnectionInfo().path);
+        // csv and workbooks: a document, so a short menu
+        const bool isDocument = isCsv || isWorkbook;
 
         // the editor reads the file itself, connected or not
         if (isCsv && ImGui::MenuItem("Open in CSV Editor")) {
             openCsvData(dynamic_cast<FileDatabase*>(db.get()));
+        }
+        if (isWorkbook && ImGui::MenuItem("Open Workbook")) {
+            Application::getInstance().getTabManager()->createWorkbookTab(
+                dynamic_cast<FileDatabase*>(db.get()));
         }
 
         if (db->isConnected() && isFileDatabase(db->getConnectionInfo().type)) {
@@ -959,12 +975,12 @@ void DatabaseSidebarNew::handleDatabaseContextMenu(const std::shared_ptr<Databas
                 if (ImGui::MenuItem("New SQL Editor")) {
                     Application::getInstance().getTabManager()->createSQLEditorTab("", sqliteDb);
                 }
-                if (!isCsv && ImGui::MenuItem("Show Diagram")) {
+                if (!isDocument && ImGui::MenuItem("Show Diagram")) {
                     Application::getInstance().getTabManager()->createDiagramTab(sqliteDb);
                 }
-                if (!isCsv)
+                if (!isDocument)
                     SchemaCompare::renderMenu(sqliteDb);
-                if (!isCsv) {
+                if (!isDocument) {
                     ImGui::Separator(); // csv: next section is empty, its separator follows
                 }
             }
@@ -996,7 +1012,7 @@ void DatabaseSidebarNew::handleDatabaseContextMenu(const std::shared_ptr<Databas
                 db->startConnectionAsync();
             }
         }
-        if (!isCsv) {
+        if (!isDocument) {
             ImGui::Separator(); // csv: the edit section is empty, Remove has its own
         }
 
@@ -1015,11 +1031,11 @@ void DatabaseSidebarNew::handleDatabaseContextMenu(const std::shared_ptr<Databas
         // and ~ConnectionPool waits for the session a dump still holds -- freezing
         // the UI thread, Cancel included, until the dump finishes.
         // csv nodes keep the menu minimal: no edit/rename
-        if (!isCsv && ImGui::MenuItem("Edit connection", nullptr, false, !dumpBusy)) {
+        if (!isDocument && ImGui::MenuItem("Edit connection", nullptr, false, !dumpBusy)) {
             ConnectionDialog::instance().showEdit(&app, db);
         }
         dumpBusyTooltip();
-        if (!isCsv && ImGui::MenuItem("Rename")) {
+        if (!isDocument && ImGui::MenuItem("Rename")) {
             const std::string oldName = db->getConnectionInfo().name;
             InputDialog::show(
                 "Rename Connection", "New name:", oldName, "Rename",
@@ -1050,7 +1066,7 @@ void DatabaseSidebarNew::handleDatabaseContextMenu(const std::shared_ptr<Databas
         }
 
         ImGui::Separator();
-        if (ImGui::MenuItem(isCsv ? "Remove" : "Remove Database", nullptr, false, !dumpBusy)) {
+        if (ImGui::MenuItem(isDocument ? "Remove" : "Remove Database", nullptr, false, !dumpBusy)) {
             auto const connectionInfo = db->getConnectionInfo();
             Alert::show(
                 "Remove Database",

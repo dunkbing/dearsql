@@ -19,7 +19,8 @@ enum class TabType {
     SQLITE_SEQUENCE_VIEWER,
     POSTGRES_SEQUENCE_VIEWER,
     AI_CHAT,
-    S3_BROWSER
+    S3_BROWSER,
+    WORKBOOK
 };
 
 class Tab {

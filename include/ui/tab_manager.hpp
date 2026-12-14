@@ -79,6 +79,8 @@ public:
     std::shared_ptr<Tab> createRedisPubSubTab(RedisDatabase* db);
 
     std::shared_ptr<Tab> createCsvEditorTab(const std::string& filePath);
+    // one tab per workbook; a sheet viewer opens there on that sheet
+    std::shared_ptr<Tab> createWorkbookTab(FileDatabase* file, const std::string& sheet = "");
     // one tab per bucket of a connection; focuses it when already open
     std::shared_ptr<Tab> createS3BrowserTab(const std::shared_ptr<class S3Database>& db,
                                             const std::string& bucket);

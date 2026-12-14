@@ -744,6 +744,14 @@ void DatabaseHierarchy::renderRootNode() {
                 }
                 fileDb->checkLoadingStatus();
             }
+        } else if (dearsql::isXlsxPath(db->getConnectionInfo().path)) {
+            // a workbook likewise: its sheets open in the workbook tab, and load for completion
+            if (auto* fileDb = dynamic_cast<FileDatabase*>(db.get());
+                fileDb && fileDb->isConnected()) {
+                if (!fileDb->isTablesLoaded() && !fileDb->isLoadingTables())
+                    fileDb->startTablesLoadAsync();
+                fileDb->checkLoadingStatus();
+            }
         } else {
             renderSQLiteNode();
         }
@@ -4388,7 +4396,6 @@ void DatabaseHierarchy::renderSQLiteTableNode(Table& table, FileDatabase* sqlite
     const auto& colors = app.getCurrentColors();
 
     currVisibleTables_.push_back(&table);
-    const bool workbook = dearsql::isXlsxPath(sqliteDb->getConnectionInfo().path);
     const bool isSelected = selectedTables_.count(&table) > 0;
     const ImGuiTreeNodeFlags tableFlags = ImGuiTreeNodeFlags_OpenOnArrow |
                                           ImGuiTreeNodeFlags_FramePadding |
@@ -4544,8 +4551,8 @@ void DatabaseHierarchy::renderSQLiteTableNode(Table& table, FileDatabase* sqlite
             }
         }
 
-        // Foreign Keys section (a workbook sheet has none, nor indexes)
-        if (!workbook) {
+        // Foreign Keys section
+        {
             const std::string fkNodeId =
                 std::format("sqlite_foreign_keys_{}_{:p}", table.name, static_cast<void*>(&table));
             const bool fkOpen = renderTreeNodeWithIcon("Foreign Keys", fkNodeId, ICON_FA_KEY,
@@ -4575,7 +4582,7 @@ void DatabaseHierarchy::renderSQLiteTableNode(Table& table, FileDatabase* sqlite
         }
 
         // Indexes section
-        if (!workbook) {
+        {
             const std::string indexesNodeId =
                 std::format("indexes_{}_{:p}", table.name, static_cast<void*>(&table.indexes));
             const bool indexesOpen =

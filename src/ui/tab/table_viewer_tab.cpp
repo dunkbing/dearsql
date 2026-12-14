@@ -334,7 +334,9 @@ void TableViewerTab::render() {
     const bool narrow = ImGui::GetContentRegionAvail().x < 560.0f;
 
     // data / json on the left, paging on the right (width from last frame)
-    if (imshell::SegmentedTabs("##data_view", {"Data", "JSON", "Chart"}, &dataView_)) {
+    if (viewSwitcher_) {
+        viewSwitcher_();
+    } else if (imshell::SegmentedTabs("##data_view", {"Data", "JSON", "Chart"}, &dataView_)) {
         jsonView_.invalidate(); // edits since the last look
         chart_.invalidate();
     }

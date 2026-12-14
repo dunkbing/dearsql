@@ -23,6 +23,8 @@ namespace {
             return ICON_FA_KEY;
         case TabType::REDIS_PUBSUB:
             return ICON_FA_TOWER_BROADCAST;
+        case TabType::WORKBOOK:
+            return ICON_FA_FILE_EXCEL;
         case TabType::CSV_EDITOR:
             return ICON_FA_FILE_CSV;
         case TabType::ROUTINE_VIEWER:

@@ -96,7 +96,13 @@ curl -fsSL https://dearsql.dev/install.sh | sh
 
 ### Windows
 
-Run the installer ([x64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-x64-setup.exe), [ARM64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-arm64-setup.exe)), or download the portable exe ([x64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-x64-portable.exe), [ARM64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-arm64-portable.exe)) and run it from wherever you put it, with nothing to install. The portable copy keeps its data in your user profile like the installed one, and tells you when a new version is out instead of updating itself.
+With [Chocolatey](https://community.chocolatey.org/packages/dearsql) (picks the x64 or ARM64 build for you):
+
+```powershell
+choco install dearsql
+```
+
+Or run the installer ([x64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-x64-setup.exe), [ARM64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-arm64-setup.exe)), or download the portable exe ([x64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-x64-portable.exe), [ARM64](https://github.com/dunkbing/dearsql/releases/latest/download/DearSQL-arm64-portable.exe)) and run it from wherever you put it, with nothing to install. The portable copy keeps its data in your user profile like the installed one, and tells you when a new version is out instead of updating itself.
 
 ### Arch Linux ([AUR](https://aur.archlinux.org/packages/dearsql))
 

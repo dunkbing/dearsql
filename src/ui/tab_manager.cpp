@@ -1093,6 +1093,15 @@ namespace {
             real = std::make_shared<CsvEditorTab>(getName(), file);
         } else if (getType() == TabType::TABLE_VIEWER) {
             real = openTableViewer(state);
+        } else if (getType() == TabType::WORKBOOK) {
+            // connected like any restored tab; the workbook tab loads its sheets
+            const auto found = resolveSessionNode(saved_, false);
+            status_ = found.status;
+            if (auto* file = dynamic_cast<FileDatabase*>(found.connection)) {
+                auto book = std::make_shared<WorkbookTab>(getName(), file);
+                book->restoreView(saved_);
+                real = book;
+            }
         } else if (getType() == TabType::MONGO_EDITOR || getType() == TabType::REDIS_EDITOR) {
             // these editors take their connection when built: wait for it, unless it was
             // deleted, then open unbound so the text is still there
@@ -1228,6 +1237,7 @@ std::shared_ptr<Tab> TabManager::makeRestoredTab(const SavedTab& saved) {
     case TabType::SQL_EDITOR:
     case TabType::TABLE_VIEWER:
     case TabType::CSV_EDITOR:
+    case TabType::WORKBOOK:
     case TabType::MONGO_EDITOR:
     case TabType::REDIS_EDITOR:
         return std::make_shared<RestoredTab>(saved);

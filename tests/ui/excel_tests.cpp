@@ -1,9 +1,11 @@
 #include "app_state.hpp"
 #include "application.hpp"
 #include "database/file_database.hpp"
+#include "imgui_internal.h"
 #include "imgui_te_context.h"
 #include "imgui_te_engine.h"
 #include "license/license_manager.hpp"
+#include "ui/tab/table_viewer_tab.hpp"
 #include "ui/tab/workbook_tab.hpp"
 #include "ui/tab_manager.hpp"
 #include "utils/xlsx.hpp"
@@ -194,6 +196,74 @@ void RegisterExcelTests(ImGuiTestEngine* engine) {
             ctx->Yield();
         IM_CHECK(ctx->ItemExists("**/Retry"));
         IM_CHECK(!db->isConnected());
+
+        tabs->closeTabsForDatabase(file);
+        app.getAppState()->deleteConnection(db->getConnectionId());
+        app.removeDatabase(db);
+        ctx->Yield();
+        std::filesystem::remove(path);
+    };
+
+    // many sheets scroll in the bar instead of pushing paging off the tab; showing a sheet
+    // brings it into view
+    t = IM_REGISTER_TEST(engine, "Excel", "Many sheets scroll in the bar");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        const auto path = (std::filesystem::temp_directory_path() /
+                           std::format("dearsql_ui_{}.xlsx",
+                                       std::chrono::steady_clock::now().time_since_epoch().count()))
+                              .string();
+        {
+            xlsx::Writer w(path);
+            for (int i = 0; i < 40; ++i) {
+                w.beginSheet(std::format("sheet_{:02}", i), {"id"}, {"integer"});
+                w.addRow({"1"});
+            }
+            std::string error;
+            IM_CHECK_SILENT(w.save(error));
+        }
+        auto& app = Application::getInstance();
+        app.openFile(path);
+        std::shared_ptr<DatabaseInterface> db;
+        for (const auto& d : app.getDatabases())
+            if (auto* f = dynamic_cast<FileDatabase*>(d.get());
+                f && std::filesystem::exists(f->getPath()) &&
+                std::filesystem::equivalent(f->getPath(), path))
+                db = d;
+        IM_CHECK_SILENT(db != nullptr);
+        auto* file = dynamic_cast<FileDatabase*>(db.get());
+        auto* tabs = app.getTabManager();
+        WorkbookTab* book = nullptr;
+        for (const auto& tab : tabs->getTabs())
+            if (auto* b = dynamic_cast<WorkbookTab*>(tab.get()); b && b->file() == file)
+                book = b;
+        IM_CHECK_SILENT(book != nullptr);
+
+        ctx->SetRef(book->getWindowName().c_str());
+        for (int i = 0; i < 300 && !(book->viewer() && !book->viewer()->isLoading()); ++i)
+            ctx->Yield();
+        ctx->Yield(3); // paging's width settles a frame later
+        ImGuiWindow* window = ctx->GetWindowByRef("");
+        IM_CHECK_SILENT(window != nullptr);
+        const auto next = ctx->ItemInfo("**/>");
+        IM_CHECK(next.ID != 0 && next.RectFull.Max.x <= window->InnerRect.Max.x + 1);
+        // the bar: the one child that scrolls sideways
+        const auto findBar = [&]() -> ImGuiWindow* {
+            for (ImGuiWindow* child : window->DC.ChildWindows)
+                if (child->ScrollMax.x > 0)
+                    return child;
+            return nullptr;
+        };
+        ImGuiWindow* bar = findBar();
+        IM_CHECK_SILENT(bar != nullptr);
+        IM_CHECK(bar->Scroll.x == 0);
+
+        // the last sheet sits at the end of the bar
+        book->showSheet("sheet_39");
+        ctx->Yield(3);
+        bar = findBar();
+        IM_CHECK_SILENT(bar != nullptr);
+        IM_CHECK(bar->Scroll.x > 0 && bar->Scroll.x == bar->ScrollMax.x);
+        IM_CHECK(ctx->ItemInfo("**/>").RectFull.Max.x <= window->InnerRect.Max.x + 1);
 
         tabs->closeTabsForDatabase(file);
         app.getAppState()->deleteConnection(db->getConnectionId());

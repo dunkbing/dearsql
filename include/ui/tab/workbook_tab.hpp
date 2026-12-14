@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/tab/tab.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -44,6 +45,15 @@ private:
     std::optional<SavedTab> pendingView_; // restored, for the sheet's viewer once it exists
     bool scrollToSheet_ = true;           // bring the shown sheet into view in the bar
     unsigned sheetBarId_ = 0;             // one bar for every sheet, so it keeps its scroll
+    // what the sheet bar's width was measured for
+    struct BarKey {
+        const void* sheets = nullptr;
+        std::size_t count = 0;
+        float fontSize = 0, padding = 0;
+        bool operator==(const BarKey&) const = default;
+    };
+    BarKey barKey_;
+    float barWidth_ = 0;
     const TableViewerTab* seenViewer_ = nullptr;
     std::uint64_t seenRevision_ = 0;
 };

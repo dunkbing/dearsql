@@ -123,10 +123,16 @@ void WorkbookTab::restoreView(const SavedTab& saved) {
 void WorkbookTab::renderSheetBar(const float width) {
     const auto& sheets = file_->getTables();
     const auto& style = ImGui::GetStyle();
-    float content = 0;
-    for (const auto& sheet : sheets)
-        content += ImGui::CalcTextSize(sheet.name.c_str()).x + style.FramePadding.x * 2 +
-                   Theme::Spacing::XS;
+    // measured again only when the sheets or the font change, not every frame
+    const BarKey key{sheets.data(), sheets.size(), ImGui::GetFontSize(), style.FramePadding.x};
+    if (key != barKey_) {
+        barKey_ = key;
+        barWidth_ = 0;
+        for (const auto& sheet : sheets)
+            barWidth_ += ImGui::CalcTextSize(sheet.name.c_str()).x + style.FramePadding.x * 2 +
+                         Theme::Spacing::XS;
+    }
+    const float content = barWidth_;
     // only as wide as the sheets, up to what paging leaves; the rest scrolls, without a bar
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::BeginChild(sheetBarId_, ImVec2(std::min(width, content), ImGui::GetFrameHeight()),

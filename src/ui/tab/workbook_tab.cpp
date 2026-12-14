@@ -16,14 +16,19 @@ void WorkbookTab::render() {
 
     // parsed on connect, off the ui thread
     if (!file_->isConnected()) {
-        if (!file_->isConnecting())
-            file_->startConnectionAsync();
         file_->checkConnectionStatusAsync();
+        // a failed open stays failed until Retry: no attempt per frame on a broken file
         if (const auto error = file_->getLastConnectionError();
-            !file_->isConnecting() && !error.empty()) {
+            !file_->isConnecting() && file_->hasAttemptedConnection() && !error.empty()) {
             ImGui::TextColored(colors.destructive, "%s", error.c_str());
+            if (imshell::Button("Retry")) {
+                file_->setLastConnectionError("");
+                file_->startConnectionAsync();
+            }
             return;
         }
+        if (!file_->isConnecting())
+            file_->startConnectionAsync();
         ImGui::TextUnformatted("Loading...");
         imshell::requestFrames();
         return;

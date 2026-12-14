@@ -154,6 +154,54 @@ void RegisterExcelTests(ImGuiTestEngine* engine) {
         std::filesystem::remove(path);
     };
 
+    // a workbook that can't be read shows its error and stays put: no new attempt each frame,
+    // only when Retry is clicked
+    t = IM_REGISTER_TEST(engine, "Excel", "A broken workbook shows its error");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        const auto path = (std::filesystem::temp_directory_path() /
+                           std::format("dearsql_ui_{}.xlsx",
+                                       std::chrono::steady_clock::now().time_since_epoch().count()))
+                              .string();
+        { std::ofstream(path) << "not a workbook"; }
+        auto& app = Application::getInstance();
+        app.openFile(path);
+        std::shared_ptr<DatabaseInterface> db;
+        for (const auto& d : app.getDatabases())
+            if (auto* f = dynamic_cast<FileDatabase*>(d.get());
+                f && std::filesystem::exists(f->getPath()) &&
+                std::filesystem::equivalent(f->getPath(), path))
+                db = d;
+        IM_CHECK_SILENT(db != nullptr);
+        auto* file = dynamic_cast<FileDatabase*>(db.get());
+        auto* tabs = app.getTabManager();
+        WorkbookTab* book = nullptr;
+        for (const auto& tab : tabs->getTabs())
+            if (auto* b = dynamic_cast<WorkbookTab*>(tab.get()); b && b->file() == file)
+                book = b;
+        IM_CHECK_SILENT(book != nullptr);
+
+        ctx->SetRef(book->getWindowName().c_str());
+        for (int i = 0; i < 300 && !ctx->ItemExists("**/Retry"); ++i)
+            ctx->Yield();
+        IM_CHECK(ctx->ItemExists("**/Retry"));
+        for (int i = 0; i < 20; ++i) {
+            IM_CHECK(!db->isConnecting());
+            ctx->Yield();
+        }
+        ctx->ItemClick("**/Retry");
+        IM_CHECK(db->isConnecting() || ctx->ItemExists("**/Retry"));
+        for (int i = 0; i < 300 && !ctx->ItemExists("**/Retry"); ++i)
+            ctx->Yield();
+        IM_CHECK(ctx->ItemExists("**/Retry"));
+        IM_CHECK(!db->isConnected());
+
+        tabs->closeTabsForDatabase(file);
+        app.getAppState()->deleteConnection(db->getConnectionId());
+        app.removeDatabase(db);
+        ctx->Yield();
+        std::filesystem::remove(path);
+    };
+
     // at the free tier's limit a database file can't open: an alert says so, no connection is
     // added. a csv still opens in its editor
     t = IM_REGISTER_TEST(engine, "Excel", "Opening a file at the connection limit");

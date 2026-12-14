@@ -61,6 +61,11 @@ Root: HKCU; Subkey: "Software\Classes\.sqlite3"; ValueType: string; ValueData: "
 Root: HKCU; Subkey: "Software\Classes\DearSQL.Database"; ValueType: string; ValueData: "SQLite Database"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\DearSQL.Database\DefaultIcon"; ValueType: string; ValueData: "{app}\dearsql.exe,0"
 Root: HKCU; Subkey: "Software\Classes\DearSQL.Database\shell\open\command"; ValueType: string; ValueData: """{app}\dearsql.exe"" ""%1"""
+; "open with" only, never the default app for these
+Root: HKCU; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: string; ValueName: "DearSQL.Database"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.xlsx\OpenWithProgids"; ValueType: string; ValueName: "DearSQL.Database"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.duckdb\OpenWithProgids"; ValueType: string; ValueName: "DearSQL.Database"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ddb\OpenWithProgids"; ValueType: string; ValueName: "DearSQL.Database"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
 ; silent too (no skipifsilent): an update from an msi version reopens the app. a staged update

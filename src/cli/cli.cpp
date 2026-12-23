@@ -19,6 +19,7 @@
 #include "cli/tui.hpp"
 #include "config.hpp"
 #include "mcp/db_tools.hpp"
+#include "mcp/fuzzy.hpp"
 #include "utils/app_update.hpp"
 #include "utils/cli_command.hpp"
 #include <algorithm>
@@ -314,7 +315,8 @@ or let it run commands:
     const std::map<std::string, std::string> TOOL_ALIASES = {
         {"connections", "list_connections"}, {"tables", "list_tables"}, {"search", "search_schema"},
         {"describe", "describe_table"},      {"query", "run_query"},    {"exec", "execute_sql"},
-        {"export", "export_query"}};
+        {"export", "export_query"},       {"explain", "explain_query"}, {"profile", "profile_table"},
+        {"diff", "diff_schema"}};
 
     std::string toolName(std::string name) {
         std::ranges::replace(name, '-', '_');
@@ -326,6 +328,38 @@ or let it run commands:
         const std::string name = toolName(arg);
         return name == "tools" || std::ranges::any_of(mcp::Server::tools(true, false, true),
                                                       [&](auto& t) { return t["name"] == name; });
+    }
+
+    // "; did you mean <x>?" for the closest candidate, or ""
+    std::string didYouMean(const std::string& input, const std::vector<std::string>& candidates,
+                           const std::string& prefix = "") {
+        int best = 0;
+        std::string pick;
+        for (const auto& c : candidates)
+            if (int s = fuzzy::score(input, c); s > best) {
+                best = s;
+                pick = c;
+            }
+        return pick.empty() ? "" : "; did you mean " + prefix + pick + "?";
+    }
+
+    std::vector<std::string> commandNames() {
+        std::vector<std::string> names = {"tools", "upgrade"};
+        for (const auto& [alias, _] : TOOL_ALIASES)
+            names.push_back(alias);
+        for (const auto& t : mcp::Server::tools(true, false, true))
+            names.push_back(t["name"]);
+        return names;
+    }
+
+    // --max-rows for maxRows
+    std::string kebab(const std::string& prop) {
+        std::string flag;
+        for (char c : prop)
+            flag += std::isupper(static_cast<unsigned char>(c))
+                        ? std::string("-") + (char)std::tolower(c)
+                        : std::string(1, c);
+        return flag;
     }
 
     // max-rows -> maxRows
@@ -349,12 +383,7 @@ or let it run commands:
                   << (alias.empty() ? "" : "   (or " + name + ")") << "\n  "
                   << tool.value("description", "") << "\n";
         for (const auto& [prop, schema] : tool["inputSchema"]["properties"].items()) {
-            std::string flag;
-            for (char c : prop)
-                flag += std::isupper(static_cast<unsigned char>(c))
-                            ? std::string("-") + (char)std::tolower(c)
-                            : std::string(1, c);
-            std::cout << "    --" << flag;
+            std::cout << "    --" << kebab(prop);
             if (auto d = schema.value("description", ""); !d.empty())
                 std::cout << "  " << d;
             std::cout << "\n";
@@ -398,16 +427,37 @@ or let it run commands:
             }
             if (a.size() > 1 && a[0] == '-' && a != "-") {
                 std::string key = a.substr(a.find_first_not_of('-')), value;
+                std::optional<std::string> inlineValue;
                 if (auto eq = key.find('='); eq != std::string::npos) {
-                    value = key.substr(eq + 1);
+                    inlineValue = key.substr(eq + 1);
                     key = key.substr(0, eq);
+                }
+                key = key == "c" ? "connection" : key == "d" ? "database" : camel(key);
+                const auto& props = schema["properties"];
+                // `connect --name x` named the connection to open before --save-as existed
+                if (!props.contains(key) && !(name == "connect" && key == "name")) {
+                    std::vector<std::string> flags;
+                    for (const auto& [prop, _] : props.items())
+                        flags.push_back(kebab(prop));
+                    std::cerr << "dearsql: unknown option " << a.substr(0, a.find('='))
+                              << didYouMean(kebab(key), flags, "--") << " (see dearsql " << command
+                              << " --help)\n";
+                    return 2;
+                }
+                const bool boolean = props.contains(key) && props[key].value("type", "") == "boolean";
+                if (inlineValue) {
+                    value = *inlineValue;
+                } else if (boolean) {
+                    // a bare --analyze is on; an explicit true/false after it is its value
+                    value = i + 1 < args.size() && (args[i + 1] == "true" || args[i + 1] == "false")
+                                ? args[++i]
+                                : "true";
                 } else if (i + 1 < args.size()) {
                     value = args[++i];
                 } else {
                     std::cerr << "dearsql: " << a << " needs a value\n";
                     return 2;
                 }
-                key = key == "c" ? "connection" : key == "d" ? "database" : camel(key);
                 callArgs[key] = value;
             } else if (nextPositional < required.size()) {
                 callArgs[required[nextPositional++].get<std::string>()] = a;
@@ -464,7 +514,13 @@ std::optional<int> runCli(int argc, char** argv) {
     const bool infoMode = mode == "-h" || mode == "--help" || mode == "-v" || mode == "--version";
     const bool upgradeMode = mode == "upgrade";
     const bool toolMode = !infoMode && isToolCommand(mode);
-    if (!infoMode && !upgradeMode && !toolMode && !mcpMode && !lspMode && mode != "--tui")
+    // a mistyped command must not open the GUI: an agent's shell would hang on it.
+    // the GUI only takes a file, and the OS passes it existing paths
+    std::error_code ec;
+    const bool unknownCommand = !infoMode && !upgradeMode && !toolMode && !mode.starts_with('-') &&
+                                !std::filesystem::exists(mode, ec);
+    if (!infoMode && !upgradeMode && !toolMode && !unknownCommand && !mcpMode && !lspMode &&
+        mode != "--tui")
         return std::nullopt; // the GUI, maybe with a file to open
 #ifdef _WIN32
     // release builds are GUI-subsystem: borrow the console we were started from.
@@ -483,6 +539,12 @@ std::optional<int> runCli(int argc, char** argv) {
     if (infoMode) {
         std::cout << USAGE;
         return 0;
+    }
+    if (unknownCommand) {
+        std::cerr << "dearsql: unknown command or file '" << mode << "'"
+                  << didYouMean(mode, commandNames())
+                  << " (dearsql tools lists the commands; dearsql --help the rest)\n";
+        return 2;
     }
     if (upgradeMode)
         return runUpgrade();

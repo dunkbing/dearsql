@@ -531,10 +531,11 @@ void TableRenderer::render(const char* tableId) {
             clipper.IncludeItemByIndex(scrollTargetRow);
         }
 
+        const float minRowHeight = ImGui::GetTextLineHeight() + 2.0f * ImGui::GetStyle().CellPadding.y;
         while (clipper.Step()) {
             for (int rowIdx = clipper.DisplayStart; rowIdx < clipper.DisplayEnd; rowIdx++) {
                 const auto& row = data[rowIdx];
-                ImGui::TableNextRow();
+                ImGui::TableNextRow(ImGuiTableRowFlags_None, minRowHeight);
 
                 if (config.allowSelection && selectedRow == rowIdx) {
                     ImGui::TableSetBgColor(

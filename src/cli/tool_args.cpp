@@ -75,6 +75,10 @@ namespace cli {
         if (first.starts_with('-') || first == "upgrade" || isToolCommand(first) ||
             std::filesystem::exists(first, ec))
             return "";
+        // never echo a url: it may carry a password
+        if (first.find("://") != std::string::npos)
+            return "dearsql: a connection URL goes after a command, e.g. dearsql query -c <url> "
+                   "\"SELECT 1\" (dearsql tools lists the commands)";
         std::vector<std::string> names = {"tools", "upgrade"};
         for (const auto& [alias, _] : ALIASES)
             names.push_back(alias);
@@ -131,7 +135,11 @@ namespace cli {
             } else if (nextPositional < required.size()) {
                 out.args[required[nextPositional++].get<std::string>()] = a;
             } else {
-                out.error = "dearsql: unexpected argument '" + a + "'; see dearsql " + command + " --help";
+                // never echo a url: it may carry a password
+                const std::string shown =
+                    a.find("://") == std::string::npos ? "'" + a + "'" : "(a URL; use -c)";
+                out.error =
+                    "dearsql: unexpected argument " + shown + "; see dearsql " + command + " --help";
                 return out;
             }
         }

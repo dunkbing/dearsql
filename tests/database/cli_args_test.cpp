@@ -24,6 +24,10 @@ TEST(CliArgs, UnknownCommandsSuggestAndNeverReachTheGui) {
     EXPECT_NE(cli::unknownCommandError("nonsense").find("unknown command or file 'nonsense'"),
               std::string::npos);
     // commands, flags and existing files are not errors: the last two go to the GUI
+    // a url in place of a command is refused without printing its password
+    const auto url = cli::unknownCommandError("postgres://me:s3cret@db.example/app");
+    EXPECT_NE(url.find("goes after a command"), std::string::npos);
+    EXPECT_EQ(url.find("s3cret"), std::string::npos);
     EXPECT_EQ(cli::unknownCommandError("query"), "");
     EXPECT_EQ(cli::unknownCommandError("explain"), "");
     EXPECT_EQ(cli::unknownCommandError("run-query"), "");
@@ -55,6 +59,9 @@ TEST(CliArgs, ValuesPositionalsAndShortFlags) {
     EXPECT_EQ(p.args["sql"], "select 1");
     EXPECT_NE(parse("query", {"select 1", "select 2"}).error.find("unexpected argument"),
               std::string::npos);
+    const auto extra = parse("query", {"select 1", "postgres://me:s3cret@db/app"}).error;
+    EXPECT_NE(extra.find("use -c"), std::string::npos);
+    EXPECT_EQ(extra.find("s3cret"), std::string::npos);
     EXPECT_NE(parse("query", {"--cursor"}).error.find("--cursor needs a value"), std::string::npos);
     EXPECT_TRUE(parse("query", {"--help"}).help);
     // the old spelling of the connection to open

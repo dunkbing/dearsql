@@ -53,3 +53,7 @@ bool looksLikeConnectionUrl(const std::string& s);
 //   - Username/password/database are percent-encoded.
 //   - Returns "" for types with no defined URL form (e.g. CASSANDRA).
 std::string buildConnectionUrl(const DatabaseConnectionInfo& info);
+
+// The string with a URL's password (userinfo and *password*/*secret* query values)
+// replaced by ***, for error messages that echo what the user typed.
+std::string redactConnectionUrl(const std::string& s);

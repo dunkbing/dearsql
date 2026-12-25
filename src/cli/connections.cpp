@@ -81,7 +81,7 @@ std::string CliConnections::add(const std::string& spec, std::string& error) {
         info.path = std::filesystem::absolute(spec).string();
         info.name = std::filesystem::path(spec).filename().string();
     } else {
-        error = "'" + spec + "' is not a saved connection, a connection URL, or a file";
+        error = "'" + redactConnectionUrl(spec) + "' is not a saved connection, a connection URL, or a file";
         return "";
     }
     // a url or file already saved: use the saved one (its name, its ssh settings). tls

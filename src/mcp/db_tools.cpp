@@ -1,5 +1,6 @@
 #include "mcp/db_tools.hpp"
 
+#include "database/connection_url.hpp"
 #include "database/s3_client.hpp"
 
 #include "mcp/fuzzy.hpp"
@@ -986,7 +987,7 @@ namespace mcp {
                                 "; only connections tagged agent... can be changed. Ask the user.");
             return c;
         }
-        throw ToolError("No connection named " + name + ". Call list_connections.");
+        throw ToolError("No connection named " + redactConnectionUrl(name) + ". Call list_connections.");
     }
 
     std::string Server::updateConnection(const json& args) {
@@ -1031,7 +1032,7 @@ namespace mcp {
         std::string error;
         if (auto added = host_.add(name, error); !added.empty())
             return added;
-        throw ToolError("No connection named '" + name + "' (" + error +
+        throw ToolError("No connection named '" + redactConnectionUrl(name) + "' (" + error +
                         "). Call list_connections.");
     }
 

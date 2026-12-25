@@ -477,3 +477,39 @@ ConnectionUrlParseResult parseConnectionUrl(const std::string& url) {
     r.ok = true;
     return r;
 }
+
+std::string redactConnectionUrl(const std::string& s) {
+    const auto scheme = s.find("://");
+    if (scheme == std::string::npos)
+        return s;
+    // a url that does not parse has no known shape to cut the password out of
+    if (!parseConnectionUrl(s).ok)
+        return s.substr(0, scheme) + "://***";
+    std::string out = s;
+    const size_t start = scheme + 3;
+    // the authority as the parser reads it: up to the first / or ?, userinfo up to its last @
+    const size_t limit = std::min(out.find_first_of("/?", start), out.size());
+    if (const auto at = out.rfind('@', limit); at != std::string::npos && at >= start) {
+        if (const auto colon = out.find(':', start); colon < at)
+            out.replace(colon + 1, at - colon - 1, "***");
+    }
+    for (size_t q = out.find('?'); q != std::string::npos && q < out.size();) {
+        const size_t eq = out.find('=', q + 1);
+        if (eq == std::string::npos)
+            break;
+        size_t end = out.find('&', eq);
+        if (end == std::string::npos)
+            end = out.size();
+        // keys are percent-decoded like the parser does; an undecodable one is hidden too
+        std::string key;
+        if (!percentDecode(std::string_view(out).substr(q + 1, eq - q - 1), key))
+            key = "password";
+        std::ranges::transform(key, key.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (key.find("password") != std::string::npos || key.find("secret") != std::string::npos) {
+            out.replace(eq + 1, end - eq - 1, "***");
+            end = eq + 4;
+        }
+        q = end < out.size() ? end : std::string::npos;
+    }
+    return out;
+}

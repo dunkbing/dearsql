@@ -497,7 +497,10 @@ std::string redactConnectionUrl(const std::string& s) {
         size_t end = out.find('&', eq);
         if (end == std::string::npos)
             end = out.size();
-        std::string key = out.substr(q + 1, eq - q - 1);
+        // keys are percent-decoded like the parser does; an undecodable one is hidden too
+        std::string key;
+        if (!percentDecode(std::string_view(out).substr(q + 1, eq - q - 1), key))
+            key = "password";
         std::ranges::transform(key, key.begin(), [](unsigned char c) { return std::tolower(c); });
         if (key.find("password") != std::string::npos || key.find("secret") != std::string::npos) {
             out.replace(eq + 1, end - eq - 1, "***");

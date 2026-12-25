@@ -306,6 +306,7 @@ set(APP_SOURCES
     src/ui/schema_compare.cpp
     src/mcp/db_tools.cpp
     src/cli/cli.cpp
+    src/cli/tool_args.cpp
     src/cli/completion_catalog.cpp
     src/cli/connections.cpp
     src/cli/lsp.cpp

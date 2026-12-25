@@ -482,10 +482,13 @@ std::string redactConnectionUrl(const std::string& s) {
     const auto scheme = s.find("://");
     if (scheme == std::string::npos)
         return s;
+    // a url that does not parse has no known shape to cut the password out of
+    if (!parseConnectionUrl(s).ok)
+        return s.substr(0, scheme) + "://***";
     std::string out = s;
     const size_t start = scheme + 3;
-    // the last @ before the query: an unescaped / or @ in the password is often why it failed
-    const size_t limit = std::min(out.find('?', start), out.size());
+    // the authority as the parser reads it: up to the first / or ?, userinfo up to its last @
+    const size_t limit = std::min(out.find_first_of("/?", start), out.size());
     if (const auto at = out.rfind('@', limit); at != std::string::npos && at >= start) {
         if (const auto colon = out.find(':', start); colon < at)
             out.replace(colon + 1, at - colon - 1, "***");

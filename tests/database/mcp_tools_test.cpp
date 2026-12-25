@@ -212,6 +212,14 @@ TEST_F(McpToolsTest, ConnectToAnUnknownUrlSaysWhy) {
     EXPECT_NE(text.find("add it in DearSQL"), std::string::npos) << text;
 }
 
+TEST_F(McpToolsTest, UnknownConnectionUrlHidesThePassword) {
+    auto [text, err] = call("run_query", {{"connection", "postgres://me:s3cret@db.example/app"},
+                                          {"sql", "SELECT 1"}});
+    EXPECT_TRUE(err);
+    EXPECT_EQ(text.find("s3cret"), std::string::npos) << text;
+    EXPECT_NE(text.find("postgres://me:***@db.example/app"), std::string::npos) << text;
+}
+
 TEST_F(McpToolsTest, WritesOnlyWithAllowWrites) {
     auto listed = [](mcp::Server& s) {
         const auto tools =

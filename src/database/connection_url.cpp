@@ -477,3 +477,33 @@ ConnectionUrlParseResult parseConnectionUrl(const std::string& url) {
     r.ok = true;
     return r;
 }
+
+std::string redactConnectionUrl(const std::string& s) {
+    const auto scheme = s.find("://");
+    if (scheme == std::string::npos)
+        return s;
+    std::string out = s;
+    const size_t start = scheme + 3;
+    // the last @ before the query: an unescaped / or @ in the password is often why it failed
+    const size_t limit = std::min(out.find('?', start), out.size());
+    if (const auto at = out.rfind('@', limit); at != std::string::npos && at >= start) {
+        if (const auto colon = out.find(':', start); colon < at)
+            out.replace(colon + 1, at - colon - 1, "***");
+    }
+    for (size_t q = out.find('?'); q != std::string::npos && q < out.size();) {
+        const size_t eq = out.find('=', q + 1);
+        if (eq == std::string::npos)
+            break;
+        size_t end = out.find('&', eq);
+        if (end == std::string::npos)
+            end = out.size();
+        std::string key = out.substr(q + 1, eq - q - 1);
+        std::ranges::transform(key, key.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (key.find("password") != std::string::npos || key.find("secret") != std::string::npos) {
+            out.replace(eq + 1, end - eq - 1, "***");
+            end = eq + 4;
+        }
+        q = end < out.size() ? end : std::string::npos;
+    }
+    return out;
+}

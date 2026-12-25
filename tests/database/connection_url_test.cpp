@@ -579,3 +579,12 @@ TEST(ConnectionUrlTest, SaveAsStoresARotatedPassword) {
         },
         ::testing::ExitedWithCode(0), "");
 }
+
+TEST(ConnectionUrlTest, RedactHidesPasswords) {
+    EXPECT_EQ(redactConnectionUrl("postgres://me:s3cret@host:5432/db"), "postgres://me:***@host:5432/db");
+    EXPECT_EQ(redactConnectionUrl("mysql://me:pa/ss@word@host/db"), "mysql://me:***@host/db");
+    EXPECT_EQ(redactConnectionUrl("postgres://me@host/db?sslmode=require&dearsql_ssh_password=x&a=1"),
+              "postgres://me@host/db?sslmode=require&dearsql_ssh_password=***&a=1");
+    EXPECT_EQ(redactConnectionUrl("redis://host:6379"), "redis://host:6379");
+    EXPECT_EQ(redactConnectionUrl("shop"), "shop");
+}

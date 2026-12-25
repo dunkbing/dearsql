@@ -17,6 +17,7 @@ add_executable(
     tests/database/connection_url_test.cpp
     tests/database/mcp_tools_test.cpp
     tests/database/cli_command_test.cpp
+    tests/database/cli_args_test.cpp
     tests/database/process_runner_test.cpp
     tests/database/lsp_test.cpp
     tests/database/table_transfer_test.cpp
@@ -24,6 +25,7 @@ add_executable(
     src/cli/completion_catalog.cpp
     src/cli/connections.cpp
     src/cli/lsp.cpp
+    src/cli/tool_args.cpp
     src/utils/cli_command.cpp
     src/utils/process_runner.cpp
     src/mcp/db_tools.cpp

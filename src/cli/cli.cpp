@@ -16,10 +16,10 @@
 #endif
 #include "cli/connections.hpp"
 #include "cli/lsp.hpp"
+#include "cli/tool_args.hpp"
 #include "cli/tui.hpp"
 #include "config.hpp"
 #include "mcp/db_tools.hpp"
-#include "mcp/fuzzy.hpp"
 #include "utils/app_update.hpp"
 #include "utils/cli_command.hpp"
 #include <algorithm>
@@ -311,71 +311,9 @@ or let it run commands:
 #endif
     }
 
-    // short names; the full tool names (snake or kebab case) work too
-    const std::map<std::string, std::string> TOOL_ALIASES = {
-        {"connections", "list_connections"}, {"tables", "list_tables"}, {"search", "search_schema"},
-        {"describe", "describe_table"},      {"query", "run_query"},    {"exec", "execute_sql"},
-        {"export", "export_query"},       {"explain", "explain_query"}, {"profile", "profile_table"},
-        {"diff", "diff_schema"}};
-
-    std::string toolName(std::string name) {
-        std::ranges::replace(name, '-', '_');
-        auto it = TOOL_ALIASES.find(name);
-        return it == TOOL_ALIASES.end() ? name : it->second;
-    }
-
-    bool isToolCommand(const std::string& arg) {
-        const std::string name = toolName(arg);
-        return name == "tools" || std::ranges::any_of(mcp::Server::tools(true, false, true),
-                                                      [&](auto& t) { return t["name"] == name; });
-    }
-
-    // "; did you mean <x>?" for the closest candidate, or ""
-    std::string didYouMean(const std::string& input, const std::vector<std::string>& candidates,
-                           const std::string& prefix = "") {
-        int best = 0;
-        std::string pick;
-        for (const auto& c : candidates)
-            if (int s = fuzzy::score(input, c); s > best) {
-                best = s;
-                pick = c;
-            }
-        return pick.empty() ? "" : "; did you mean " + prefix + pick + "?";
-    }
-
-    std::vector<std::string> commandNames() {
-        std::vector<std::string> names = {"tools", "upgrade"};
-        for (const auto& [alias, _] : TOOL_ALIASES)
-            names.push_back(alias);
-        for (const auto& t : mcp::Server::tools(true, false, true))
-            names.push_back(t["name"]);
-        return names;
-    }
-
-    // --max-rows for maxRows
-    std::string kebab(const std::string& prop) {
-        std::string flag;
-        for (char c : prop)
-            flag += std::isupper(static_cast<unsigned char>(c))
-                        ? std::string("-") + (char)std::tolower(c)
-                        : std::string(1, c);
-        return flag;
-    }
-
-    // max-rows -> maxRows
-    std::string camel(const std::string& flag) {
-        std::string out;
-        for (size_t i = 0; i < flag.size(); ++i)
-            out += flag[i] == '-' && i + 1 < flag.size() ? (char)std::toupper(flag[++i]) : flag[i];
-        return out;
-    }
-
     void printTool(const nlohmann::json& tool) {
         const std::string name = tool["name"];
-        std::string alias;
-        for (const auto& [a, full] : TOOL_ALIASES)
-            if (full == name)
-                alias = a;
+        const std::string alias = cli::shortName(name);
         std::string positional;
         for (const auto& r : tool["inputSchema"].value("required", nlohmann::json::array()))
             positional += " <" + r.get<std::string>() + ">";
@@ -383,7 +321,7 @@ or let it run commands:
                   << (alias.empty() ? "" : "   (or " + name + ")") << "\n  "
                   << tool.value("description", "") << "\n";
         for (const auto& [prop, schema] : tool["inputSchema"]["properties"].items()) {
-            std::cout << "    --" << kebab(prop);
+            std::cout << "    --" << cli::kebab(prop);
             if (auto d = schema.value("description", ""); !d.empty())
                 std::cout << "  " << d;
             std::cout << "\n";
@@ -397,7 +335,7 @@ or let it run commands:
         StdioHost host(conns, focus, true); // `dearsql connect <url>` saves it
         mcp::Server server(host, true); // `exec` is its own command; read-only conns still refuse
         const auto tools = mcp::Server::tools(true, false, true);
-        const std::string name = toolName(command);
+        const std::string name = cli::toolName(command);
         if (name == "tools") {
             std::cout << mcp::Server::instructions() << "\n## Commands\n"
                       << "connection (-c) and database (-d) are optional on every command: a saved "
@@ -415,69 +353,22 @@ or let it run commands:
             return 2;
         }
         const auto& schema = (*tool)["inputSchema"];
-        auto required = schema.value("required", nlohmann::json::array());
-
-        nlohmann::json callArgs = nlohmann::json::object();
-        size_t nextPositional = 0;
-        for (size_t i = 0; i < args.size(); ++i) {
-            const std::string& a = args[i];
-            if (a == "-h" || a == "--help") {
-                printTool(*tool);
-                return 0;
-            }
-            if (a.size() > 1 && a[0] == '-' && a != "-") {
-                std::string key = a.substr(a.find_first_not_of('-')), value;
-                std::optional<std::string> inlineValue;
-                if (auto eq = key.find('='); eq != std::string::npos) {
-                    inlineValue = key.substr(eq + 1);
-                    key = key.substr(0, eq);
-                }
-                key = key == "c" ? "connection" : key == "d" ? "database" : camel(key);
-                const auto& props = schema["properties"];
-                // `connect --name x` named the connection to open before --save-as existed
-                if (!props.contains(key) && !(name == "connect" && key == "name")) {
-                    std::vector<std::string> flags;
-                    for (const auto& [prop, _] : props.items())
-                        flags.push_back(kebab(prop));
-                    std::cerr << "dearsql: unknown option " << a.substr(0, a.find('='))
-                              << didYouMean(kebab(key), flags, "--") << " (see dearsql " << command
-                              << " --help)\n";
-                    return 2;
-                }
-                const bool boolean = props.contains(key) && props[key].value("type", "") == "boolean";
-                if (inlineValue) {
-                    value = *inlineValue;
-                } else if (boolean) {
-                    // a bare --analyze is on; an explicit true/false after it is its value
-                    value = i + 1 < args.size() && (args[i + 1] == "true" || args[i + 1] == "false")
-                                ? args[++i]
-                                : "true";
-                } else if (i + 1 < args.size()) {
-                    value = args[++i];
-                } else {
-                    std::cerr << "dearsql: " << a << " needs a value\n";
-                    return 2;
-                }
-                callArgs[key] = value;
-            } else if (nextPositional < required.size()) {
-                callArgs[required[nextPositional++].get<std::string>()] = a;
-            } else {
-                std::cerr << "dearsql: unexpected argument '" << a << "'; see dearsql " << command
-                          << " --help\n";
-                return 2;
-            }
+        const auto parsed = cli::parseToolArgs(*tool, command, args);
+        if (parsed.help) {
+            printTool(*tool);
+            return 0;
         }
+        if (!parsed.error.empty()) {
+            std::cerr << parsed.error << "\n";
+            return 2;
+        }
+        nlohmann::json callArgs = parsed.args;
         // long sql is easier to pipe than to quote
         if (schema["properties"].contains("sql") &&
             (callArgs.value("sql", "-") == "-" && !isatty(fileno(stdin)))) {
             callArgs["sql"] = std::string(std::istreambuf_iterator<char>(std::cin), {});
         }
-        // `connect --name x` named the connection to open before --save-as existed
-        if (name == "connect" && !callArgs.contains("connection") && callArgs.contains("name")) {
-            callArgs["connection"] = callArgs["name"];
-            callArgs.erase("name");
-        }
-        for (const auto& r : required) {
+        for (const auto& r : schema.value("required", nlohmann::json::array())) {
             if (!callArgs.contains(r.get<std::string>())) {
                 std::cerr << "dearsql: missing <" << r.get<std::string>() << ">\n";
                 printTool(*tool);
@@ -513,13 +404,10 @@ std::optional<int> runCli(int argc, char** argv) {
     const bool lspMode = mode == "--lsp";
     const bool infoMode = mode == "-h" || mode == "--help" || mode == "-v" || mode == "--version";
     const bool upgradeMode = mode == "upgrade";
-    const bool toolMode = !infoMode && isToolCommand(mode);
-    // a mistyped command must not open the GUI: an agent's shell would hang on it.
-    // the GUI only takes a file, and the OS passes it existing paths
-    std::error_code ec;
-    const bool unknownCommand = !infoMode && !upgradeMode && !toolMode && !mode.starts_with('-') &&
-                                !std::filesystem::exists(mode, ec);
-    if (!infoMode && !upgradeMode && !toolMode && !unknownCommand && !mcpMode && !lspMode &&
+    const bool toolMode = !infoMode && cli::isToolCommand(mode);
+    // a mistyped command must not fall through to the GUI
+    const std::string unknownCommand = cli::unknownCommandError(mode);
+    if (!infoMode && !upgradeMode && !toolMode && unknownCommand.empty() && !mcpMode && !lspMode &&
         mode != "--tui")
         return std::nullopt; // the GUI, maybe with a file to open
 #ifdef _WIN32
@@ -540,10 +428,8 @@ std::optional<int> runCli(int argc, char** argv) {
         std::cout << USAGE;
         return 0;
     }
-    if (unknownCommand) {
-        std::cerr << "dearsql: unknown command or file '" << mode << "'"
-                  << didYouMean(mode, commandNames())
-                  << " (dearsql tools lists the commands; dearsql --help the rest)\n";
+    if (!unknownCommand.empty()) {
+        std::cerr << unknownCommand << "\n";
         return 2;
     }
     if (upgradeMode)

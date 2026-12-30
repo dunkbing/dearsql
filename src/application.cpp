@@ -588,6 +588,8 @@ void Application::setCurrentWorkspace(const int workspaceId) {
                                std::to_string(workspaceId));
 
     refreshWorkspaceConnections();
+    // a cached workspace missed what changed while it was hidden: read it once more
+    savedSyncWanted_ = true;
 }
 
 std::vector<Workspace> Application::getWorkspaces() const {
@@ -916,14 +918,14 @@ void Application::renderMainUI() {
             const auto saved = savedSync_.get();
             if (savedSyncWorkspace_ == currentWorkspaceId) {
                 if (!saved) // never read a failed read as "all deleted": keep the sidebar, retry
-                    savedSyncRetry_ = true;
+                    savedSyncWanted_ = true;
                 else if (savedSyncWrites_ != appState->connectionWrites())
                     startSavedSync();
                 else
                     syncSavedConnections(*saved);
             }
         }
-    } else if (appState && (appState->takeRemoteChange() || std::exchange(savedSyncRetry_, false))) {
+    } else if (appState && (appState->takeRemoteChange() || std::exchange(savedSyncWanted_, false))) {
         startSavedSync();
     }
 

@@ -176,6 +176,48 @@ void RegisterSidebarTests(ImGuiTestEngine* engine) {
         ctx->Yield(2);
     };
 
+    // test: a workspace switched back to shows what another process saved while it was hidden
+    t = IM_REGISTER_TEST(engine, "Sidebar", "Hidden workspace catches up");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        auto& app = Application::getInstance();
+        const int home = app.getCurrentWorkspaceId();
+        const auto has = [&] {
+            for (const auto& d : app.getDatabases())
+                if (d->getConnectionInfo().name == "while_away.sqlite")
+                    return true;
+            return false;
+        };
+        Workspace other;
+        other.name = "Elsewhere";
+        const int away = app.getAppState()->saveWorkspace(other);
+        IM_CHECK(away > 0);
+        app.setCurrentWorkspace(away);
+        ctx->Yield(2);
+        int id = 0;
+        {
+            AppState agent; // its own connections, as another process
+            IM_CHECK(agent.initialize());
+            SavedConnection conn;
+            conn.connectionInfo.type = DatabaseType::SQLITE;
+            conn.connectionInfo.name = "while_away.sqlite";
+            conn.connectionInfo.path = ":memory:";
+            conn.workspaceId = home;
+            id = agent.saveConnection(conn);
+            IM_CHECK(id > 0);
+        }
+        ctx->SleepNoSkip(1.5f, 0.05f); // the change lands while this workspace is hidden
+        app.setCurrentWorkspace(home);
+        for (int i = 0; i < 300 && !has(); ++i)
+            ctx->SleepNoSkip(0.02f, 0.02f);
+        IM_CHECK(has());
+        app.getAppState()->deleteConnection(id);
+        for (const auto& d : std::vector(app.getDatabases()))
+            if (d->getConnectionId() == id)
+                app.removeDatabase(d);
+        (void)app.getAppState()->deleteWorkspace(away);
+        ctx->Yield(2);
+    };
+
     // test: sidebar shows database connections
     t = IM_REGISTER_TEST(engine, "Sidebar", "Show Database List");
     t->TestFunc = [](ImGuiTestContext* ctx) {

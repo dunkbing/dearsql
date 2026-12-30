@@ -189,7 +189,7 @@ private:
     std::unique_ptr<AppState> appState;
     // saved connections re-read off the render thread after takeRemoteChange (a key per row)
     std::future<std::optional<std::vector<SavedConnection>>> savedSync_; // nullopt: read failed
-    bool savedSyncRetry_ = false;
+    bool savedSyncWanted_ = false; // a read is due anyway: the last one failed, or a switch
     int savedSyncWorkspace_ = 0;
     int savedSyncWrites_ = 0;
     std::unique_ptr<SessionStore> sessionStore_;

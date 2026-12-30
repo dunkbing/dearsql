@@ -200,6 +200,18 @@ TEST(CredentialMigration, LegacyRowsAreReencryptedWithMasterKey) {
         }
         EXPECT_TRUE(noticed) << "no change seen within 5s";
         EXPECT_EQ(before + 1, app.getSavedConnections().size());
+        // a write while another connection reads waits for it instead of failing
+        sqlite3* reader = nullptr;
+        ASSERT_EQ(SQLITE_OK, sqlite3_open(dbFile.c_str(), &reader));
+        ASSERT_EQ(SQLITE_OK, sqlite3_exec(reader, "BEGIN; SELECT count(*) FROM app_settings;",
+                                          nullptr, nullptr, nullptr));
+        std::thread release([reader] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            sqlite3_exec(reader, "COMMIT", nullptr, nullptr, nullptr);
+        });
+        EXPECT_TRUE(app.setSetting("window_width", "900"));
+        release.join();
+        sqlite3_close(reader);
     }
 
     setEnvVar("HOME", savedHome);

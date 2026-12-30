@@ -267,6 +267,8 @@ bool AppState::initialize(const bool mirrorToICloud) {
         return false;
     }
 
+    // another process (the app reading while an agent saves) holds the lock only briefly
+    sqlite3_busy_timeout(db_, 5000);
     // limit page cache to ~1MB (state DB is tiny)
     sqlite3_exec(db_, "PRAGMA cache_size = -1000;", nullptr, nullptr, nullptr);
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "database/db_interface.hpp"
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <sqlite3.h>
@@ -121,6 +122,11 @@ private:
     void migrateCredentialKeys() const;
     bool updateSavedConnectionColumn(const char* column, const std::string& value,
                                      int connectionId) const;
+#ifndef __APPLE__
+    // takeRemoteChange: connections.db's data_version, moved only by other connections' commits
+    mutable long long dataVersion_ = -1;
+    mutable std::int64_t nextVersionCheckMs_ = 0;
+#endif
 
 #ifdef __APPLE__
     // app_state.cpp, under __APPLE__: the same calls over the synced store

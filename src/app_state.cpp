@@ -3,6 +3,7 @@
 #include "utils/app_paths.hpp"
 #include "utils/crypto.hpp"
 #include "utils/master_secret.hpp"
+#include <chrono>
 #include <ctime>
 #include <filesystem>
 #include <iomanip>
@@ -1912,6 +1913,26 @@ bool AppState::takeRemoteChange() const {
         settingsLoaded_ = false;
         return true;
     }
+#else
+    if (!db_)
+        return false;
+    // an agent's `dearsql connect` saves from another process; checked once a second
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now().time_since_epoch())
+                         .count();
+    if (now < nextVersionCheckMs_)
+        return false;
+    nextVersionCheckMs_ = now + 1000;
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db_, "PRAGMA data_version", -1, &raw, nullptr) != SQLITE_OK)
+        return false;
+    StmtPtr stmt(raw);
+    if (sqlite3_step(stmt.get()) != SQLITE_ROW)
+        return false;
+    const long long version = sqlite3_column_int64(stmt.get(), 0);
+    const bool changed = dataVersion_ >= 0 && version != dataVersion_;
+    dataVersion_ = version;
+    return changed;
 #endif
     return false;
 }

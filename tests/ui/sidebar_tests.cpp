@@ -143,6 +143,39 @@ void RegisterSidebarTests(ImGuiTestEngine* engine) {
         ctx->Yield(2);
     };
 
+    // test: a connection an agent saves with `dearsql connect` shows without a relaunch
+    t = IM_REGISTER_TEST(engine, "Sidebar", "Connection saved by the cli appears");
+    t->TestFunc = [](ImGuiTestContext* ctx) {
+        const char* cli = std::getenv("DEARSQL_TEST_CLI");
+        if (!cli) {
+            ctx->LogInfo("skipped: set DEARSQL_TEST_CLI to the dearsql binary");
+            return;
+        }
+        auto& app = Application::getInstance();
+        const auto has = [&] {
+            for (const auto& d : app.getDatabases())
+                if (d->getConnectionInfo().name == "cli_saved.sqlite")
+                    return true;
+            return false;
+        };
+        IM_CHECK(!has());
+        const std::string dir = std::getenv("HOME");
+        const std::string cmd = std::format(
+            "sqlite3 '{0}/cli_saved.sqlite' 'CREATE TABLE t (id INTEGER)' && '{1}' connect "
+            "'{0}/cli_saved.sqlite' >/dev/null 2>&1",
+            dir, cli);
+        IM_CHECK_EQ(std::system(cmd.c_str()), 0);
+        for (int i = 0; i < 300 && !has(); ++i)
+            ctx->SleepNoSkip(0.02f, 0.02f);
+        IM_CHECK(has());
+        for (const auto& d : std::vector(app.getDatabases()))
+            if (d->getConnectionInfo().name == "cli_saved.sqlite") {
+                app.getAppState()->deleteConnection(d->getConnectionId());
+                app.removeDatabase(d);
+            }
+        ctx->Yield(2);
+    };
+
     // test: sidebar shows database connections
     t = IM_REGISTER_TEST(engine, "Sidebar", "Show Database List");
     t->TestFunc = [](ImGuiTestContext* ctx) {

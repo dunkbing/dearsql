@@ -291,6 +291,7 @@ bool AppState::initialize(const bool mirrorToICloud) {
     }
 #else
     (void)mirrorToICloud;
+    takeRemoteChange(); // the baseline, before the app reads its connections
 #endif
     return true;
 }

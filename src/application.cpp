@@ -9,6 +9,7 @@
 #include "database/oracle.hpp"
 #include "database/postgresql.hpp"
 #include "database/redis.hpp"
+#include "imshell/frames.hpp"
 #include "imshell/components.hpp"
 #include "license/license_manager.hpp"
 #include "ui/ai_settings_dialog.hpp"
@@ -453,9 +454,8 @@ int Application::saveConnection(const SavedConnection& conn) {
     return appState->saveConnection(conn);
 }
 
-void Application::syncSavedConnections() {
+void Application::syncSavedConnections(const std::vector<SavedConnection>& saved) {
     // ponytail: only the current workspace; cached ones catch up when switched back to
-    const auto saved = appState->getConnectionsForWorkspace(currentWorkspaceId);
     std::vector<std::shared_ptr<DatabaseInterface>> gone;
     for (const auto& db : databases) {
         if (db && db->getConnectionId() > 0 &&
@@ -897,8 +897,21 @@ void Application::renderMainUI() {
         tabManager->tickChatTabs();
     }
     SchemaCompare::poll();
-    if (appState && appState->takeRemoteChange()) {
-        syncSavedConnections();
+    // reading them derives a key per connection, so it runs on a worker; a workspace switch
+    // meanwhile loads its own and drops this
+    if (savedSync_.valid()) {
+        if (savedSync_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const auto saved = savedSync_.get();
+            if (savedSyncWorkspace_ == currentWorkspaceId)
+                syncSavedConnections(saved);
+        }
+    } else if (appState && appState->takeRemoteChange()) {
+        savedSyncWorkspace_ = currentWorkspaceId;
+        savedSync_ = std::async(std::launch::async, [state = appState.get(), ws = currentWorkspaceId] {
+            auto saved = state->getConnectionsForWorkspace(ws);
+            imshell::requestFrames();
+            return saved;
+        });
     }
 
     ImGui::PushStyleColor(ImGuiCol_Tab, colors.background);

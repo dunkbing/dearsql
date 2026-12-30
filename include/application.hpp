@@ -189,6 +189,7 @@ private:
     // saved connections re-read off the render thread after takeRemoteChange (a key per row)
     std::future<std::vector<SavedConnection>> savedSync_;
     int savedSyncWorkspace_ = 0;
+    int savedSyncWrites_ = 0;
     std::unique_ptr<SessionStore> sessionStore_;
 
     // Application state

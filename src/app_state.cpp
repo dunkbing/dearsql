@@ -578,6 +578,7 @@ bool AppState::executeSQL(const std::string& sql) const {
 }
 
 int AppState::saveConnection(const SavedConnection& connection) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeSaveConnection(connection));
     const std::string sql = R"(
         INSERT OR REPLACE INTO saved_connections
@@ -670,6 +671,7 @@ int AppState::saveConnection(const SavedConnection& connection) const {
 }
 
 bool AppState::updateConnection(const SavedConnection& connection) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeUpdateConnection(connection));
     const std::string sql = R"(
         UPDATE saved_connections
@@ -810,6 +812,7 @@ std::vector<SavedConnection> AppState::getSavedConnections() const {
 }
 
 bool AppState::deleteConnection(const int connectionId) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeDeleteConnection(connectionId));
     const std::string sql = "DELETE FROM saved_connections WHERE id = ?";
     sqlite3_stmt* raw = nullptr;
@@ -848,11 +851,13 @@ bool AppState::updateSavedConnectionColumn(const char* column, const std::string
 }
 
 bool AppState::renameConnection(const int connectionId, const std::string& newName) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeEditConnection(connectionId, "name", newName));
     return updateSavedConnectionColumn("name", newName, connectionId);
 }
 
 bool AppState::updateConnectionEnvTag(const int connectionId, const std::string& envTag) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeEditConnection(connectionId, "envTag", envTag));
     return updateSavedConnectionColumn("env_tag", envTag, connectionId);
 }
@@ -1116,6 +1121,7 @@ std::vector<SavedConnection> AppState::getConnectionsForWorkspace(const int work
 }
 
 bool AppState::moveConnectionToWorkspace(const int connectionId, const int workspaceId) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true,
               storeEditConnection(connectionId, "workspace", uuidFor("workspace", workspaceId)));
     const std::string sql = "UPDATE saved_connections SET workspace_id = ? WHERE id = ?";

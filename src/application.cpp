@@ -897,21 +897,29 @@ void Application::renderMainUI() {
         tabManager->tickChatTabs();
     }
     SchemaCompare::poll();
-    // reading them derives a key per connection, so it runs on a worker; a workspace switch
-    // meanwhile loads its own and drops this
-    if (savedSync_.valid()) {
-        if (savedSync_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            const auto saved = savedSync_.get();
-            if (savedSyncWorkspace_ == currentWorkspaceId)
-                syncSavedConnections(saved);
-        }
-    } else if (appState && appState->takeRemoteChange()) {
+    // reading them derives a key per connection, so it runs on a worker. a workspace switch
+    // meanwhile loads its own and drops this; a local add, edit or delete meanwhile reads again
+    const auto startSavedSync = [this] {
         savedSyncWorkspace_ = currentWorkspaceId;
+        savedSyncWrites_ = appState->connectionWrites();
         savedSync_ = std::async(std::launch::async, [state = appState.get(), ws = currentWorkspaceId] {
             auto saved = state->getConnectionsForWorkspace(ws);
             imshell::requestFrames();
             return saved;
         });
+    };
+    if (savedSync_.valid()) {
+        if (savedSync_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const auto saved = savedSync_.get();
+            if (savedSyncWorkspace_ == currentWorkspaceId) {
+                if (savedSyncWrites_ != appState->connectionWrites())
+                    startSavedSync();
+                else
+                    syncSavedConnections(saved);
+            }
+        }
+    } else if (appState && appState->takeRemoteChange()) {
+        startSavedSync();
     }
 
     ImGui::PushStyleColor(ImGuiCol_Tab, colors.background);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "database/db_interface.hpp"
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -80,6 +81,10 @@ public:
     bool renameConnection(int connectionId, const std::string& newName) const;
     bool updateConnectionEnvTag(int connectionId, const std::string& envTag) const;
     bool updateLastUsed(int connectionId) const;
+    // bumped by every connection write, so a list read on another thread can tell it is stale
+    [[nodiscard]] int connectionWrites() const {
+        return connectionWrites_;
+    }
 
     // Settings management
     bool setSetting(const std::string& key, const std::string& value) const;
@@ -114,6 +119,7 @@ public:
 
 private:
     sqlite3* db_ = nullptr;
+    mutable std::atomic<int> connectionWrites_{0};
     std::string dbPath;
 
     bool createTables();

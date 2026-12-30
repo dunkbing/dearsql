@@ -8,7 +8,9 @@
 #include "ui/tab_manager.hpp"
 #include "utils/file_dialog.hpp"
 #include "utils/session_store.hpp"
+#include <future>
 #include <memory>
+#include <optional>
 #if (defined(__APPLE__) || defined(_WIN32)) && !defined(DEARSQL_MOBILE)
 #include <GLFW/glfw3.h>
 #endif
@@ -122,7 +124,7 @@ public:
     void removeDatabase(const std::shared_ptr<DatabaseInterface>& db);
     // another device or process changed the saved connections: add, drop and rename
     // sidebar rows to match, leaving open connections alone
-    void syncSavedConnections();
+    void syncSavedConnections(const std::vector<SavedConnection>& saved);
     void restorePreviousConnections();
     [[nodiscard]] std::size_t findDatabaseIndex(const std::shared_ptr<DatabaseInterface>& db) const;
 
@@ -185,6 +187,11 @@ private:
     std::unique_ptr<DatabaseSidebarNew> databaseSidebar;
     std::unique_ptr<FileDialog> fileDialog;
     std::unique_ptr<AppState> appState;
+    // saved connections re-read off the render thread after takeRemoteChange (a key per row)
+    std::future<std::optional<std::vector<SavedConnection>>> savedSync_; // nullopt: read failed
+    bool savedSyncWanted_ = false; // a read is due anyway: the last one failed, or a switch
+    int savedSyncWorkspace_ = 0;
+    int savedSyncWrites_ = 0;
     std::unique_ptr<SessionStore> sessionStore_;
 
     // Application state

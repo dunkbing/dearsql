@@ -5,11 +5,13 @@
 #include "utils/crypto.hpp"
 #include "utils/master_secret.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <sqlite3.h>
+#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -172,6 +174,45 @@ TEST(CredentialMigration, LegacyRowsAreReencryptedWithMasterKey) {
     }
     EXPECT_TRUE(fs::exists(tmp / ".dearsql" / "connections-before-sync.db"));
 #endif
+
+    // here, not in its own test, for the same cached key: a connection another process saves
+    // (an agent's `dearsql connect`; a second AppState has its own connections) reaches the app
+    {
+        AppState app;
+        ASSERT_TRUE(app.initialize());
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        app.takeRemoteChange(); // its own startup writes, and the baseline
+        const auto before = app.getSavedConnections().size();
+        {
+            AppState agent;
+            ASSERT_TRUE(agent.initialize());
+            SavedConnection conn;
+            conn.connectionInfo.type = DatabaseType::SQLITE;
+            conn.connectionInfo.name = "agent.sqlite";
+            conn.connectionInfo.path = (tmp / "agent.sqlite").string();
+            ASSERT_GT(agent.saveConnection(conn), 0);
+        }
+        bool noticed = false;
+        for (int i = 0; i < 100 && !noticed; ++i) {
+            noticed = app.takeRemoteChange();
+            if (!noticed)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        EXPECT_TRUE(noticed) << "no change seen within 5s";
+        EXPECT_EQ(before + 1, app.getSavedConnections().size());
+        // a write while another connection reads waits for it instead of failing
+        sqlite3* reader = nullptr;
+        ASSERT_EQ(SQLITE_OK, sqlite3_open(dbFile.c_str(), &reader));
+        ASSERT_EQ(SQLITE_OK, sqlite3_exec(reader, "BEGIN; SELECT count(*) FROM app_settings;",
+                                          nullptr, nullptr, nullptr));
+        std::thread release([reader] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            sqlite3_exec(reader, "COMMIT", nullptr, nullptr, nullptr);
+        });
+        EXPECT_TRUE(app.setSetting("window_width", "900"));
+        release.join();
+        sqlite3_close(reader);
+    }
 
     setEnvVar("HOME", savedHome);
     setEnvVar("USERPROFILE", savedProfile);

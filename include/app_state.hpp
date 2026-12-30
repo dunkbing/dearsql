@@ -1,6 +1,8 @@
 #pragma once
 
 #include "database/db_interface.hpp"
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <sqlite3.h>
@@ -79,6 +81,10 @@ public:
     bool renameConnection(int connectionId, const std::string& newName) const;
     bool updateConnectionEnvTag(int connectionId, const std::string& envTag) const;
     bool updateLastUsed(int connectionId) const;
+    // bumped by every connection write, so a list read on another thread can tell it is stale
+    [[nodiscard]] int connectionWrites() const {
+        return connectionWrites_;
+    }
 
     // Settings management
     bool setSetting(const std::string& key, const std::string& value) const;
@@ -91,7 +97,9 @@ public:
     [[nodiscard]] bool deleteWorkspace(int workspaceId) const;
     [[nodiscard]] bool renameWorkspace(int workspaceId, const std::string& name) const;
     bool updateWorkspaceLastUsed(int workspaceId) const;
-    [[nodiscard]] std::vector<SavedConnection> getConnectionsForWorkspace(int workspaceId) const;
+    // ok: false when the read failed (a lock held too long), as opposed to an empty workspace
+    [[nodiscard]] std::vector<SavedConnection> getConnectionsForWorkspace(int workspaceId,
+                                                                          bool* ok = nullptr) const;
     [[nodiscard]] bool moveConnectionToWorkspace(int connectionId, int workspaceId) const;
     bool ensureDefaultWorkspace() const;
 
@@ -113,6 +121,7 @@ public:
 
 private:
     sqlite3* db_ = nullptr;
+    mutable std::atomic<int> connectionWrites_{0};
     std::string dbPath;
 
     bool createTables();
@@ -121,6 +130,11 @@ private:
     void migrateCredentialKeys() const;
     bool updateSavedConnectionColumn(const char* column, const std::string& value,
                                      int connectionId) const;
+#ifndef __APPLE__
+    // takeRemoteChange: connections.db's data_version, moved only by other connections' commits
+    mutable long long dataVersion_ = -1;
+    mutable std::int64_t nextVersionCheckMs_ = 0;
+#endif
 
 #ifdef __APPLE__
     // app_state.cpp, under __APPLE__: the same calls over the synced store

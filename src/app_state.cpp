@@ -3,6 +3,7 @@
 #include "utils/app_paths.hpp"
 #include "utils/crypto.hpp"
 #include "utils/master_secret.hpp"
+#include <chrono>
 #include <ctime>
 #include <filesystem>
 #include <iomanip>
@@ -266,6 +267,8 @@ bool AppState::initialize(const bool mirrorToICloud) {
         return false;
     }
 
+    // another process (the app reading while an agent saves) holds the lock only briefly
+    sqlite3_busy_timeout(db_, 5000);
     // limit page cache to ~1MB (state DB is tiny)
     sqlite3_exec(db_, "PRAGMA cache_size = -1000;", nullptr, nullptr, nullptr);
 
@@ -290,6 +293,7 @@ bool AppState::initialize(const bool mirrorToICloud) {
     }
 #else
     (void)mirrorToICloud;
+    takeRemoteChange(); // the baseline, before the app reads its connections
 #endif
     return true;
 }
@@ -576,6 +580,7 @@ bool AppState::executeSQL(const std::string& sql) const {
 }
 
 int AppState::saveConnection(const SavedConnection& connection) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeSaveConnection(connection));
     const std::string sql = R"(
         INSERT OR REPLACE INTO saved_connections
@@ -668,6 +673,7 @@ int AppState::saveConnection(const SavedConnection& connection) const {
 }
 
 bool AppState::updateConnection(const SavedConnection& connection) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeUpdateConnection(connection));
     const std::string sql = R"(
         UPDATE saved_connections
@@ -808,6 +814,7 @@ std::vector<SavedConnection> AppState::getSavedConnections() const {
 }
 
 bool AppState::deleteConnection(const int connectionId) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeDeleteConnection(connectionId));
     const std::string sql = "DELETE FROM saved_connections WHERE id = ?";
     sqlite3_stmt* raw = nullptr;
@@ -846,11 +853,13 @@ bool AppState::updateSavedConnectionColumn(const char* column, const std::string
 }
 
 bool AppState::renameConnection(const int connectionId, const std::string& newName) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeEditConnection(connectionId, "name", newName));
     return updateSavedConnectionColumn("name", newName, connectionId);
 }
 
 bool AppState::updateConnectionEnvTag(const int connectionId, const std::string& envTag) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true, storeEditConnection(connectionId, "envTag", envTag));
     return updateSavedConnectionColumn("env_tag", envTag, connectionId);
 }
@@ -1072,7 +1081,10 @@ bool AppState::updateWorkspaceLastUsed(const int workspaceId) const {
     return true;
 }
 
-std::vector<SavedConnection> AppState::getConnectionsForWorkspace(const int workspaceId) const {
+std::vector<SavedConnection> AppState::getConnectionsForWorkspace(const int workspaceId,
+                                                                bool* ok) const {
+    if (ok)
+        *ok = true;
     VIA_STORE(true, storedConnections(workspaceId));
     std::vector<SavedConnection> connections;
 
@@ -1098,22 +1110,27 @@ std::vector<SavedConnection> AppState::getConnectionsForWorkspace(const int work
     int rc = sqlite3_prepare_v2(db_, sql.c_str(), -1, &raw, nullptr);
     if (rc != SQLITE_OK) {
         std::cerr << "Failed to fetch workspace connections: " << sqlite3_errmsg(db_) << std::endl;
+        if (ok)
+            *ok = false;
         return connections;
     }
     StmtPtr stmt(raw);
     sqlite3_bind_int(stmt.get(), 1, workspaceId);
 
-    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+    while ((rc = sqlite3_step(stmt.get())) == SQLITE_ROW) {
         SavedConnection conn;
         if (!parseConnectionRow(stmt.get(), conn))
             continue;
         connections.push_back(conn);
     }
+    if (rc != SQLITE_DONE && ok)
+        *ok = false; // a lock or i/o error: not "no connections"
 
     return connections;
 }
 
 bool AppState::moveConnectionToWorkspace(const int connectionId, const int workspaceId) const {
+    ++connectionWrites_; // a re-read started before this is stale
     VIA_STORE(true,
               storeEditConnection(connectionId, "workspace", uuidFor("workspace", workspaceId)));
     const std::string sql = "UPDATE saved_connections SET workspace_id = ? WHERE id = ?";
@@ -1912,6 +1929,26 @@ bool AppState::takeRemoteChange() const {
         settingsLoaded_ = false;
         return true;
     }
+#else
+    if (!db_)
+        return false;
+    // an agent's `dearsql connect` saves from another process; checked once a second
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now().time_since_epoch())
+                         .count();
+    if (now < nextVersionCheckMs_)
+        return false;
+    nextVersionCheckMs_ = now + 1000;
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db_, "PRAGMA data_version", -1, &raw, nullptr) != SQLITE_OK)
+        return false;
+    StmtPtr stmt(raw);
+    if (sqlite3_step(stmt.get()) != SQLITE_ROW)
+        return false;
+    const long long version = sqlite3_column_int64(stmt.get(), 0);
+    const bool changed = dataVersion_ >= 0 && version != dataVersion_;
+    dataVersion_ = version;
+    return changed;
 #endif
     return false;
 }

@@ -1081,7 +1081,10 @@ bool AppState::updateWorkspaceLastUsed(const int workspaceId) const {
     return true;
 }
 
-std::vector<SavedConnection> AppState::getConnectionsForWorkspace(const int workspaceId) const {
+std::vector<SavedConnection> AppState::getConnectionsForWorkspace(const int workspaceId,
+                                                                bool* ok) const {
+    if (ok)
+        *ok = true;
     VIA_STORE(true, storedConnections(workspaceId));
     std::vector<SavedConnection> connections;
 
@@ -1107,17 +1110,21 @@ std::vector<SavedConnection> AppState::getConnectionsForWorkspace(const int work
     int rc = sqlite3_prepare_v2(db_, sql.c_str(), -1, &raw, nullptr);
     if (rc != SQLITE_OK) {
         std::cerr << "Failed to fetch workspace connections: " << sqlite3_errmsg(db_) << std::endl;
+        if (ok)
+            *ok = false;
         return connections;
     }
     StmtPtr stmt(raw);
     sqlite3_bind_int(stmt.get(), 1, workspaceId);
 
-    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+    while ((rc = sqlite3_step(stmt.get())) == SQLITE_ROW) {
         SavedConnection conn;
         if (!parseConnectionRow(stmt.get(), conn))
             continue;
         connections.push_back(conn);
     }
+    if (rc != SQLITE_DONE && ok)
+        *ok = false; // a lock or i/o error: not "no connections"
 
     return connections;
 }

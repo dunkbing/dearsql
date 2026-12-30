@@ -97,7 +97,9 @@ public:
     [[nodiscard]] bool deleteWorkspace(int workspaceId) const;
     [[nodiscard]] bool renameWorkspace(int workspaceId, const std::string& name) const;
     bool updateWorkspaceLastUsed(int workspaceId) const;
-    [[nodiscard]] std::vector<SavedConnection> getConnectionsForWorkspace(int workspaceId) const;
+    // ok: false when the read failed (a lock held too long), as opposed to an empty workspace
+    [[nodiscard]] std::vector<SavedConnection> getConnectionsForWorkspace(int workspaceId,
+                                                                          bool* ok = nullptr) const;
     [[nodiscard]] bool moveConnectionToWorkspace(int connectionId, int workspaceId) const;
     bool ensureDefaultWorkspace() const;
 

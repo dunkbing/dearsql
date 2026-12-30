@@ -903,22 +903,27 @@ void Application::renderMainUI() {
         savedSyncWorkspace_ = currentWorkspaceId;
         savedSyncWrites_ = appState->connectionWrites();
         savedSync_ = std::async(std::launch::async, [state = appState.get(), ws = currentWorkspaceId] {
-            auto saved = state->getConnectionsForWorkspace(ws);
+            bool ok = true;
+            auto saved = state->getConnectionsForWorkspace(ws, &ok);
+            if (!ok) // paces the retries
+                std::this_thread::sleep_for(std::chrono::seconds(1));
             imshell::requestFrames();
-            return saved;
+            return ok ? std::optional(std::move(saved)) : std::nullopt;
         });
     };
     if (savedSync_.valid()) {
         if (savedSync_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             const auto saved = savedSync_.get();
             if (savedSyncWorkspace_ == currentWorkspaceId) {
-                if (savedSyncWrites_ != appState->connectionWrites())
+                if (!saved) // never read a failed read as "all deleted": keep the sidebar, retry
+                    savedSyncRetry_ = true;
+                else if (savedSyncWrites_ != appState->connectionWrites())
                     startSavedSync();
                 else
-                    syncSavedConnections(saved);
+                    syncSavedConnections(*saved);
             }
         }
-    } else if (appState && appState->takeRemoteChange()) {
+    } else if (appState && (appState->takeRemoteChange() || std::exchange(savedSyncRetry_, false))) {
         startSavedSync();
     }
 
